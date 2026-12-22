@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Grasp AI">
+  <defs>
+    <!-- Freiraum um das Badge aus dem G ausstanzen -->
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <rect x="262" y="22" width="228" height="164" rx="58" fill="#000"/>
+    </mask>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="#6ea8fe"/>
+
+  <!-- G als Greifer, der den Kern umschließt -->
+  <path d="M254 155A134 134 0 1 0 360 286H314" mask="url(#cut)"
+        fill="none" stroke="#0f1117" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="226" cy="286" r="36" fill="#fff"/>
+
+  <!-- AI-Badge; Buchstaben als Pfade, damit keine Schriftart nötig ist -->
+  <rect x="282" y="42" width="188" height="124" rx="40" fill="#0f1117"/>
+  <path d="M318 138L350 70L382 138M331 116H369M422 70V138"
+        fill="none" stroke="#4ade80" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
