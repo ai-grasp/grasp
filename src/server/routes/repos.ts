@@ -1,5 +1,6 @@
 import { Elysia, t } from "elysia";
-import { Project, Repository, Task, TASK_STATUSES } from "../db/entities";
+import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES } from "../db/entities";
+import { syncRepo } from "../repo-sync";
 import { getDataSource } from "../db";
 import { ensureProjectKeys, findProjectForKeys, rotateProjectKeys } from "../keys";
 import {
@@ -269,6 +270,53 @@ export default new Elysia({ prefix: "/api/projects" })
       const stats = await fetchRepoStats({ cloneUrl: repo.cloneUrl, token: repo.token });
       if (!stats) return status(422, { error: "Statistiken nicht verfügbar (Provider unbekannt?)" });
       return json(stats);
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+    },
+  )
+  // Gespeicherter Stand des Repo-Sync-Workers (Statistiken + Labels).
+  .get(
+    "/:projectId/repos/:repoId/snapshot",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const repo =
+        projectId === null
+          ? null
+          : await ds.getRepository(Repository).findOneBy({ id: Number(params.repoId), projectId });
+      if (!repo) return status(404, { error: "Repository not found" });
+      const snapshot = await ds.getRepository(RepoSnapshot).findOneBy({ repositoryId: repo.id });
+      return snapshot ? json(snapshot) : status(404, { error: "Not synced yet" });
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+    },
+  )
+  // Abgleich eines Repos sofort anstoßen (Refresh-Button).
+  .post(
+    "/:projectId/repos/:repoId/sync",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const repoId = Number(params.repoId);
+      if (
+        projectId === null ||
+        !(await ds.getRepository(Repository).existsBy({ id: repoId, projectId }))
+      ) {
+        return status(404, { error: "Repository not found" });
+      }
+      const result = await syncRepo(repoId);
+      if (result === "unavailable") {
+        return status(502, { error: "Keine Daten abrufbar (Zugriff, Rate-Limit oder Provider prüfen)" });
+      }
+      return result ? json(result) : status(404, { error: "Repository not found" });
     },
     {
       params: t.Object({

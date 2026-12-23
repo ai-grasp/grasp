@@ -2,8 +2,9 @@ import { Elysia } from "elysia";
 import { getDataSource } from "../db";
 import { Project, Repository, Task } from "../db/entities";
 import { getLatestSample, getMergedHistory } from "../metrics";
-import { readProcStat } from "../system";
+import { getCpuCount } from "../system";
 import { getDbInfo } from "../db";
+import { canRestart, scheduleRestart } from "../restart";
 
 /**
  * System-Info-Endpoint: prüft benötigte Tools, liefert Projekt- und
@@ -11,6 +12,16 @@ import { getDbInfo } from "../db";
  * die genutzte Datenbank und die aktiven Umgebungsvariablen.
  */
 export default new Elysia({ prefix: "/api" })
+  .post("/system/restart", ({ request, status }) => {
+    // Der eigene Header erzwingt bei fremden Origins einen CORS-Preflight,
+    // den wir nicht beantworten: andere Websites können nicht neu starten.
+    if (request.headers.get("x-grasp-action") !== "restart") {
+      return status(403, { error: "Missing restart header" });
+    }
+    if (!canRestart) return status(501, { error: "Restart is not supported on this platform" });
+    scheduleRestart();
+    return { restarting: true };
+  })
   .get("/system", async () => {
     // ---- Tools prüfen (welche Version?, installiert?) ----
     const tools = await checkTools();
@@ -36,7 +47,6 @@ export default new Elysia({ prefix: "/api" })
     // Aktuelle Werte kommen aus dem Metrics-Worker (permanent erfasst),
     // nicht mehr aus One-Shot-Samples.
     const mem = process.memoryUsage();
-    const procStat = readProcStat();
     const latest = getLatestSample();
 
     return {
@@ -57,6 +67,8 @@ export default new Elysia({ prefix: "/api" })
         arch: process.arch,
         uptimeSeconds: Math.floor(process.uptime()),
         pid: process.pid,
+        // ändert sich nur bei einem echten Neustart, nicht bei Hot Reload
+        startedAt: Math.round(performance.timeOrigin),
       },
       resources: {
         // Dieser Prozess:
@@ -68,7 +80,7 @@ export default new Elysia({ prefix: "/api" })
           // letzten Worker-Sample — die kumulierte CPU-Zeit allein
           // sagt nichts.
           cpuPercent: latest?.processCpuPercent ?? null,
-          threads: procStat?.threads ?? null,
+          threads: latest?.threads ?? null,
         },
         // Gesamtsystem (aus dem Worker):
         system: latest
@@ -78,7 +90,7 @@ export default new Elysia({ prefix: "/api" })
               memoryUsedBytes: latest.memUsedBytes,
               memoryAvailableBytes: latest.memAvailableBytes,
               loadAvg: latest.loadAvg,
-              cpuCount: procStat?.cpuCount ?? null,
+              cpuCount: getCpuCount(),
             }
           : null,
       },

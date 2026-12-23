@@ -76,6 +76,28 @@ src/
 - `GET /api/system` — Tools (git, ssh, ssh-keygen), Projekt-Statistik, genutzte DB,
   Umgebungsvariablen (Secrets nur mit Name), CPU/RAM, Metrik-Historie
 
+- `POST /api/system/restart` — Server neu starten (Header
+  `x-grasp-action: restart`); der Prozess ersetzt sich per `execve` selbst,
+  PID und Terminal bleiben. Nicht unter Windows.
+
+**Worker** (`/api/workers`)
+
+Jeder Worker ist ein Bun Worker (eigener Thread), der ein Script ausführt;
+Kindprozesse des Scripts überleben einen Abbruch. Gestartet wird er nur aus dem Servercode über `startWorker({ name, script })`
+(`src/server/workers/manager.ts`). Die System-Seite zeigt laufende Worker,
+Livelogs und „Force Abort“. Zum Ausprobieren:
+`GRASP_DEMO_WORKER=1 bun run dev`.
+
+Die Erfassung der Systemmetriken läuft selbst als Worker „Systemmetriken“
+(nicht abbrechbar, aber neu startbar; bleibt auch nach einem
+Absturz in der Liste). Worker-Scripts, die ins Binary sollen, gehören als
+zusätzlicher Einstiegspunkt ins `build`-Script.
+
+- `GET /` — laufende und neu startbare Worker
+- `POST /:workerId/restart` — Worker neu starten (nur neu startbare)
+- `GET /:workerId/logs?after=<seq>` — Logzeilen nach dem Cursor
+- `POST /:workerId/abort` — Thread hart beenden (`terminate()`)
+
 **Projekte & Repositories** (`/api/projects`)
 
 - `GET /` · `POST /` — Projekte auflisten / anlegen
@@ -87,6 +109,10 @@ src/
 - `GET /:projectId/repos/:repoId` — Repo-Details
 - `GET /:projectId/repos/:repoId/stats` — Live-Stats vom Provider (Commits, PRs, Issues, Branches)
 - `PATCH /:projectId/repos/:repoId` · `DELETE …` — Repo anpassen (PAT, Default-Branch) / entfernen
+- `GET /:projectId/repos/:repoId/snapshot` — gespeicherte Statistiken und Labels.
+  Der Worker „Repo-Sync“ gleicht jedes Repo alle 30 Minuten ab
+  (`GRASP_REPO_SYNC_MINUTES`); Labels gibt es für GitHub, GitLab und Gitea
+- `POST /:projectId/repos/:repoId/sync` — Repo sofort abgleichen
 - `GET /:projectId/repos/:repoId/tasks` · `POST …` — Tasks eines Repos
 - `PATCH …/tasks/:taskId` — Task-Status etc.
 - `GET /:projectId/tasks` — alle Tasks des Projekts

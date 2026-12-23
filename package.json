@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "NODE_ENV=development bun --hot src/server/index.ts",
     "dev:local": "DATABASE_PATH=./grasp.db NODE_ENV=development bun --hot src/server/index.ts",
-    "build": "bun build --compile --trim --aot --define process.env.NODE_ENV='\"production\"' --define import.meta.env.DEV=false --define import.meta.env.PROD=true ./src/server/index.ts --outfile=dist/grasp",
+    "build": "bun build --compile --trim --aot --define process.env.NODE_ENV='\"production\"' --define import.meta.env.DEV=false --define import.meta.env.PROD=true ./src/server/index.ts ./src/server/workers/metrics-sampler.ts ./src/server/workers/repo-sync-worker.ts --outfile=dist/grasp",
     "start": "./dist/grasp",
     "typecheck": "bun check"
   },

@@ -6,7 +6,9 @@ import {
   sendJson,
   useProject,
   useProjectKeys,
+  useRepoSnapshot,
   useRepoStats,
+  useSyncRepo,
   useUpdateRepo,
   type Repository,
   type RepoTestResult,
@@ -34,6 +36,8 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
   const locale = i18n.resolvedLanguage;
   const [expanded, setExpanded] = useState(false);
   const { data: stats, isPending, error } = useRepoStats(slug, repo.id, expanded);
+  const { data: snapshot } = useRepoSnapshot(slug, repo.id, expanded);
+  const sync = useSyncRepo(slug, repo.id);
   const updateRepo = useUpdateRepo(slug);
   const [showSettings, setShowSettings] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
@@ -110,6 +114,20 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
             {expanded ? "▾" : "▸"}
           </span>
         </button>
+        {/* Refresh: Statistiken und Labels sofort abgleichen. */}
+        <button
+          type="button"
+          className={sync.isPending ? "repo-cog syncing" : "repo-cog"}
+          aria-label={t("projectDetail.syncAria")}
+          title={t("projectDetail.syncAria")}
+          disabled={sync.isPending}
+          onClick={() => {
+            setExpanded(true);
+            sync.mutate();
+          }}
+        >
+          <span aria-hidden>↻</span>
+        </button>
         {/* Zahnrad: Repo-Einstellungen ein-/ausblenden. */}
         <button
           type="button"
@@ -149,6 +167,27 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
             <p className="muted stats-note">
               {t("projectDetail.stats.asOf", {
                 time: new Date(stats.fetchedAt).toLocaleString(locale),
+              })}
+            </p>
+          )}
+          {sync.error && <p className="error">{sync.error.message}</p>}
+          {snapshot?.labels && (
+            <div className="repo-labels">
+              {snapshot.labels.length === 0 && (
+                <span className="muted">{t("projectDetail.noLabels")}</span>
+              )}
+              {snapshot.labels.map((label) => (
+                <span key={label.name} className="repo-label" title={label.description ?? undefined}>
+                  <span className="repo-label-dot" style={{ background: label.color ?? "var(--muted)" }} />
+                  {label.name}
+                </span>
+              ))}
+            </div>
+          )}
+          {snapshot && (
+            <p className="muted stats-note">
+              {t("projectDetail.syncedAt", {
+                time: new Date(snapshot.syncedAt).toLocaleString(locale),
               })}
             </p>
           )}

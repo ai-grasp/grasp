@@ -374,6 +374,44 @@ button:disabled {
   background: var(--bg);
 }
 
+.repo-cog:disabled {
+  cursor: progress;
+}
+
+.repo-cog.syncing span {
+  display: inline-block;
+  animation: repo-spin 0.8s linear infinite;
+}
+
+@keyframes repo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.repo-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+}
+
+.repo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.repo-label-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+
 .repo-chevron {
   color: var(--muted);
   font-size: 0.8rem;

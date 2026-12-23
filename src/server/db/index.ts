@@ -2,7 +2,7 @@ import { join, resolve } from "node:path";
 import { DataSource } from "typeorm";
 import { DefaultNamingStrategy } from "typeorm/naming-strategy/DefaultNamingStrategy.js";
 import { createBunSqliteDriver } from "./bun-sqlite-driver";
-import { Agent, MetricSample, Project, Repository, Task } from "./entities";
+import { Agent, MetricSample, Project, RepoSnapshot, Repository, Task } from "./entities";
 
 /**
  * SQLite-Datei:
@@ -54,7 +54,7 @@ export function getDbInfo(): {
 const options = {
   type: "better-sqlite3" as const,
   database: DB_PATH,
-  entities: [Agent, Project, Repository, Task, MetricSample],
+  entities: [Agent, Project, Repository, Task, MetricSample, RepoSnapshot],
   synchronize: true, // Single-Process: Schema aus Entities ableiten
   enableWAL: true,
   logging: process.env.NODE_ENV !== "production" ? (["error", "warn"] as const) : (["error"] as const),

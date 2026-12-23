@@ -176,6 +176,7 @@ export interface SystemInfo {
     bunVersion: string;
     nodeVersion: string;
     platform: string;
+    startedAt: number;
     arch: string;
     uptimeSeconds: number;
     pid: number;
@@ -207,5 +208,142 @@ export function useSystemInfo() {
     queryKey: ["system"],
     queryFn: () => fetchJson<SystemInfo>("/api/system"),
     refetchInterval: 5000,
+  });
+}
+export interface WorkerInfo {
+  id: string;
+  name: string;
+  script: string;
+  threadId: number;
+  abortable: boolean;
+  restartable: boolean;
+  status: "running" | "aborting" | "exited" | "failed" | "aborted";
+  startedAt: number;
+  endedAt: number | null;
+  exitCode: number | null;
+}
+
+export interface WorkerLogLine {
+  seq: number;
+  stream: "stdout" | "stderr";
+  text: string;
+}
+
+/** Laufende und neu startbare Worker. */
+export function useWorkers() {
+  return useQuery({
+    queryKey: ["workers"],
+    queryFn: () => fetchJson<WorkerInfo[]>("/api/workers"),
+    refetchInterval: 1000,
+  });
+}
+
+/** Livelogs eines Workers: sekündlich nur die neuen Zeilen nachladen. */
+export function useWorkerLogs(id: string) {
+  const queryClient = useQueryClient();
+  const queryKey = ["workers", "logs", id];
+  const { data, error } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const previous = queryClient.getQueryData<{ worker: WorkerInfo; lines: WorkerLogLine[] }>(
+        queryKey,
+      );
+      const after = previous?.lines.at(-1)?.seq ?? 0;
+      const next = await fetchJson<{ worker: WorkerInfo; lines: WorkerLogLine[] }>(
+        `/api/workers/${id}/logs?after=${after}`,
+      );
+      return {
+        worker: next.worker,
+        lines: [...(previous?.lines ?? []), ...next.lines].slice(-2000),
+      };
+    },
+    refetchInterval: 1000,
+    gcTime: 0,
+  });
+  return { worker: data?.worker, lines: data?.lines ?? [], error };
+}
+
+export function useAbortWorker() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => sendJson<{ aborted: boolean }>(`/api/workers/${id}/abort`, "POST"),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["workers"] }),
+  });
+}
+
+export function useRestartWorker() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => sendJson<WorkerInfo>(`/api/workers/${id}/restart`, "POST"),
+    // Nur die Liste neu laden und nicht darauf warten: die Logs des alten
+    // Workers gibt es nicht mehr, ihr 404 würde den Neustart aufhalten.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ["workers"], exact: true });
+    },
+  });
+}
+
+/** Server neu starten und warten, bis der neue Prozess antwortet. */
+export function useRestartServer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (startedAt: number) => {
+      const res = await fetch("/api/system/restart", {
+        method: "POST",
+        headers: { "x-grasp-action": "restart" },
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      for (let i = 0; i < 60; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Fehler sind normal, solange der Server noch nicht lauscht.
+        const next = await fetchJson<SystemInfo>("/api/system").catch(() => null);
+        if (next && next.runtime.startedAt !== startedAt) return;
+      }
+      throw new Error("Timeout");
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries();
+    },
+  });
+}
+
+/** Gespeicherter Stand des Repo-Syncs; null, solange noch keiner lief. */
+export interface RepoSnapshot {
+  stats: RepoStats | null;
+  labels: { name: string; color: string | null; description: string | null }[] | null;
+  syncedAt: number;
+}
+
+const repoKey = (slug: string, repoId: number) => ["projects", slug, "repos", repoId];
+
+export function useRepoSnapshot(slug: string, repoId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "snapshot"],
+    queryFn: async () => {
+      const res = await fetch(`/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/snapshot`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      return (await res.json()) as RepoSnapshot;
+    },
+    enabled,
+  });
+}
+
+/** Ein Repo sofort abgleichen. */
+export function useSyncRepo(slug: string, repoId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      sendJson<RepoSnapshot>(
+        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/sync`,
+        "POST",
+      ),
+    onSuccess: (snapshot) => {
+      queryClient.setQueryData([...repoKey(slug, repoId), "snapshot"], snapshot);
+      // Gleiche Zahlen auch in der Statistik zeigen, ohne erneut abzufragen.
+      if (snapshot.stats) {
+        queryClient.setQueryData([...repoKey(slug, repoId), "stats"], snapshot.stats);
+      }
+    },
   });
 }
