@@ -471,10 +471,15 @@ export interface RepoStats {
 export async function fetchRepoStats(opts: {
   cloneUrl: string;
   token?: string | null;
+  /** Beim Anlegen erkannter Provider (wichtig für selbst gehostete). */
+  provider?: string;
 }): Promise<RepoStats | null> {
   const parsed = parseRepoUrl(opts.cloneUrl);
   if (!parsed) return null;
-  const provider = detectProviderFromHost(parsed.host);
+  const provider =
+    opts.provider && opts.provider !== "unknown"
+      ? (opts.provider as GitProvider)
+      : detectProviderFromHost(parsed.host);
   const repoPath = parsed.path.replace(/\.git$/, "");
   if (provider === "unknown" || !repoPath) return null;
 
@@ -513,7 +518,7 @@ export async function fetchRepoStats(opts: {
       // Link-Header "page=N; rel=last" gibt die Gesamtzahl der Seiten
       // (= Anzahl bei per_page=1). Ohne Link-Header: Array-Länge.
       // Issues: cursor-basierte Pagination hat KEIN rel=last — hier
-      // liefert der Repo-Endpunkt open_issues_count (Issues + PRs).
+      // liefert der Repo-Endpunkt open_issues_count.
       const countViaLink = async (path: string): Promise<number | null> => {
         try {
           const res = await fetch(`${base}${path}`, {
@@ -532,13 +537,18 @@ export async function fetchRepoStats(opts: {
         }
       };
       stats.commits = await countViaLink(`/repos/${repoPath}/commits?per_page=1`);
-      stats.pullRequests = await countViaLink(`/repos/${repoPath}/pulls?state=all&per_page=1`);
+      stats.pullRequests = await countViaLink(`/repos/${repoPath}/pulls?state=open&per_page=1`);
       stats.branches = await countViaLink(`/repos/${repoPath}/branches?per_page=1`);
       const repoInfo = (await getJson(`${base}/repos/${repoPath}`)) as {
         open_issues_count?: number;
       } | null;
       if (repoInfo && typeof repoInfo.open_issues_count === "number") {
-        stats.issues = repoInfo.open_issues_count;
+        // GitHub zählt offene PRs als Issues mit, Gitea nicht.
+        if (provider === "gitea") {
+          stats.issues = repoInfo.open_issues_count;
+        } else if (stats.pullRequests !== null) {
+          stats.issues = Math.max(0, repoInfo.open_issues_count - stats.pullRequests);
+        }
       }
     } else if (provider === "gitlab") {
       const encoded = repoPath.split("/").map(encodeURIComponent).join("%2F");
@@ -575,7 +585,8 @@ export async function fetchRepoStats(opts: {
       }
       const prs = await getJson(`${base}/pullrequests?pagelen=1`);
       if (prs !== null) stats.pullRequests = (prs as { size?: number }).size ?? null;
-      const issues = await getJson(`${base}/issues?pagelen=1`);
+      const openIssues = encodeURIComponent('state="new" OR state="open"');
+      const issues = await getJson(`${base}/issues?q=${openIssues}&pagelen=1`);
       if (issues !== null) stats.issues = (issues as { size?: number }).size ?? null;
       const branches = await getJson(`${base}/refs/branches?pagelen=1`);
       if (branches !== null) stats.branches = (branches as { size?: number }).size ?? null;
@@ -602,4 +613,64 @@ async function lastPageFromLink(url: string, headers: Record<string, string>): P
   } catch {
     return null;
   }
+}
+
+export interface RepoLabel {
+  name: string;
+  /** "#rrggbb" oder null. */
+  color: string | null;
+  description: string | null;
+}
+
+/** Schutz vor endloser Pagination: höchstens so viele Seiten. */
+const MAX_LABEL_PAGES = 20;
+
+/**
+ * Alle Labels eines Repos (GitHub, GitLab, Gitea). null, wenn sie nicht
+ * abrufbar sind oder der Provider keine Labels kennt; [] heißt "keine".
+ */
+export async function fetchRepoLabels(opts: {
+  cloneUrl: string;
+  token?: string | null;
+  provider?: string;
+}): Promise<RepoLabel[] | null> {
+  const parsed = parseRepoUrl(opts.cloneUrl);
+  if (!parsed) return null;
+  const provider =
+    opts.provider && opts.provider !== "unknown"
+      ? (opts.provider as GitProvider)
+      : detectProviderFromHost(parsed.host);
+  if (provider !== "github" && provider !== "gitlab" && provider !== "gitea") return null;
+  const repoPath = parsed.path.replace(/\.git$/, "");
+
+  const headers: Record<string, string> = { Accept: "application/json", "User-Agent": "grasp" };
+  if (opts.token) headers.Authorization = bearerFor(provider, opts.token);
+  const base = `${repoApiUrl(provider, parsed.host, repoPath)}/labels`;
+  // Gitea liefert höchstens 50 je Seite und nennt den Parameter "limit".
+  const size = provider === "gitea" ? 50 : 100;
+  const sizeParam = provider === "gitea" ? "limit" : "per_page";
+
+  const labels: RepoLabel[] = [];
+  try {
+    for (let page = 1; page <= MAX_LABEL_PAGES; page++) {
+      const res = await fetch(`${base}?${sizeParam}=${size}&page=${page}`, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return null;
+      const items = (await res.json()) as { name: string; color?: string; description?: string }[];
+      if (!Array.isArray(items)) return null;
+      for (const l of items) {
+        labels.push({
+          name: l.name,
+          color: l.color ? `#${l.color.replace(/^#/, "")}` : null,
+          description: l.description || null,
+        });
+      }
+      if (items.length < size) break;
+    }
+  } catch {
+    return null;
+  }
+  return labels;
 }

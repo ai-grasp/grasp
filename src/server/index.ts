@@ -24,16 +24,30 @@ import agents from "./routes/agents.ts";
 import health from "./routes/health.ts";
 import repos from "./routes/repos.ts";
 import system from "./routes/system.ts";
+import workers from "./routes/workers.ts";
+import { listWorkers, startWorker } from "./workers/manager.ts";
 import { startMetricsWorker } from "./metrics.ts";
+import { startRepoSync } from "./repo-sync.ts";
 
-// System-Metriken-Worker: erfasst CPU/RAM permanent im Hintergrund
-// (Ring-Puffer der letzten ~120 Samples, 2s-Intervall).
+// System-Metriken-Worker: erfasst CPU/RAM permanent in einem eigenen
+// Thread (2s-Intervall).
 startMetricsWorker();
+// Statistiken und Labels der Repos regelmäßig abgleichen.
+startRepoSync();
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 // Default 3000 (dev + prod); der eigene Test-Dev-Server läuft per PORT-Env
 // auf einem anderen Port (z.B. PORT=3400 bun --hot src/server/index.ts).
 const port = Number(process.env.PORT ?? 3000);
+
+// Beispiel-Worker zum Ausprobieren: nur in Dev mit GRASP_DEMO_WORKER=1.
+if (
+  isDevelopment &&
+  process.env.GRASP_DEMO_WORKER === "1" &&
+  !listWorkers().some((w) => w.name === "demo" && w.status === "running")
+) {
+  startWorker({ name: "demo", script: `${import.meta.dir}/workers/demo.ts` });
+}
 
 // The HTML import: in dev it's the source HTML (bundled on demand + HMR);
 // in a compiled executable Bun replaces it with the pre-built manifest.
@@ -85,6 +99,7 @@ const app = new Elysia({
   .use(repos)
   .use(agents)
   .use(system)
+  .use(workers)
   .onError(({ code, error, request }) => {
     if (code === "NOT_FOUND") return new Response("Not Found", { status: 404 });
     console.error(error);

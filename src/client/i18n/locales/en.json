@@ -74,6 +74,10 @@
       "branches": "Branches",
       "asOf": "As of {{time}}"
     },
+    "syncAria": "Sync now",
+    "noLabels": "No labels.",
+    "notSynced": "Not synced yet. Use ↻ to fetch now.",
+    "noStats": "No statistics available.",
     "patUser": "PAT user: {{user}}",
     "editRepo": "Edit repository",
     "editRepoAria": "Edit repository",
@@ -116,6 +120,33 @@
     "memory": "Memory",
     "load": "Load",
     "cores": "{{count}} cores",
+    "restart": {
+      "button": "Restart server",
+      "running": "Restarting …",
+      "failed": "Restart failed:",
+      "title": "Restart server?",
+      "body": "Running workers will be aborted. Projects and metrics are kept.",
+      "cancel": "Cancel",
+      "confirm": "Restart"
+    },
+    "workers": {
+      "title": "Workers",
+      "none": "No running workers.",
+      "name": "Name",
+      "script": "Script",
+      "runtime": "Runtime",
+      "noLogs": "No output yet.",
+      "abort": "Force abort",
+      "restart": "Restart",
+      "confirmAbort": "Really abort?",
+      "status": {
+        "aborting": "aborting",
+        "running": "running",
+        "exited": "finished",
+        "failed": "failed",
+        "aborted": "aborted"
+      }
+    },
     "workerNotReady": "Worker not ready yet.",
     "history": "History",
     "enlarge": "Enlarge",

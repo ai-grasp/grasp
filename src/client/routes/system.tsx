@@ -25,6 +25,8 @@ import { useSystemInfo, type MetricsSample, type SystemInfo } from "../api";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useRef, useState } from "react";
+import { WorkersCard } from "../WorkersCard";
+import { RestartServerButton } from "../RestartServerButton";
 
 /** Tools, die für den Betrieb gebraucht werden (Reihenfolge = Anzeige). */
 const TOOL_ROWS: { key: keyof SystemInfo["tools"]; label: string }[] = [
@@ -64,9 +66,14 @@ export function SystemPage() {
 
   return (
     <Box>
-      <Typography variant="h4" gutterBottom>
-        {t("system.title")}
-      </Typography>
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{ mb: 2, alignItems: "center", justifyContent: "space-between" }}
+      >
+        <Typography variant="h4">{t("system.title")}</Typography>
+        {data && <RestartServerButton startedAt={data.runtime.startedAt} />}
+      </Stack>
 
       {isPending && <Typography>{t("common.loading")}</Typography>}
       {error && (
@@ -75,6 +82,8 @@ export function SystemPage() {
 
       {data && (
         <Stack spacing={3}>
+          <WorkersCard />
+
           <Card>
             <CardContent>
               <Typography variant="h6" gutterBottom>

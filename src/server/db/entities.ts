@@ -6,9 +6,12 @@ import {
   JoinColumn,
   ManyToOne,
   OneToMany,
+  OneToOne,
+  PrimaryColumn,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm";
+import type { RepoLabel, RepoStats } from "../repo-probe";
 
 /**
  * Ein Projekt: Organisationseinheit über mehreren Repos. Der
@@ -306,4 +309,28 @@ export class MetricSample {
   /** Load Average 1/5/15 min */
   @Column({ type: "simple-json", nullable: true })
   loadAvg!: [number, number, number] | null;
+}
+
+/**
+ * Zuletzt abgeglichene Statistiken und Labels eines Repos (eine Zeile je
+ * Repo), geschrieben vom Repo-Sync-Worker.
+ */
+@Entity()
+export class RepoSnapshot {
+  @PrimaryColumn()
+  repositoryId!: number;
+
+  @OneToOne(() => Repository, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "repositoryId" })
+  repository?: Repository;
+
+  @Column({ type: "simple-json", nullable: true })
+  stats!: RepoStats | null;
+
+  @Column({ type: "simple-json", nullable: true })
+  labels!: RepoLabel[] | null;
+
+  /** epoch-ms des letzten Abgleichsversuchs */
+  @Column({ type: "integer" })
+  syncedAt!: number;
 }

@@ -74,6 +74,10 @@
       "branches": "Branches",
       "asOf": "Stand: {{time}}"
     },
+    "syncAria": "Jetzt synchronisieren",
+    "noLabels": "Keine Labels.",
+    "notSynced": "Noch nicht synchronisiert. Mit ↻ sofort abrufen.",
+    "noStats": "Keine Statistik verfügbar.",
     "patUser": "PAT-Nutzer: {{user}}",
     "editRepo": "Repo bearbeiten",
     "editRepoAria": "Repo bearbeiten",
@@ -116,6 +120,33 @@
     "memory": "Speicher",
     "load": "Load",
     "cores": "{{count}} Kerne",
+    "restart": {
+      "button": "Server neu starten",
+      "running": "Startet neu …",
+      "failed": "Neustart fehlgeschlagen:",
+      "title": "Server neu starten?",
+      "body": "Laufende Worker werden abgebrochen. Projekte und Messwerte bleiben erhalten.",
+      "cancel": "Abbrechen",
+      "confirm": "Neu starten"
+    },
+    "workers": {
+      "title": "Worker",
+      "none": "Keine laufenden Worker.",
+      "name": "Name",
+      "script": "Script",
+      "runtime": "Laufzeit",
+      "noLogs": "Noch keine Ausgaben.",
+      "abort": "Force Abort",
+      "restart": "Neu starten",
+      "confirmAbort": "Wirklich abbrechen?",
+      "status": {
+        "aborting": "wird abgebrochen",
+        "running": "läuft",
+        "exited": "beendet",
+        "failed": "fehlgeschlagen",
+        "aborted": "abgebrochen"
+      }
+    },
     "workerNotReady": "Worker noch nicht bereit.",
     "history": "Verlauf",
     "enlarge": "Vergrößern",

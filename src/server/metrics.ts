@@ -1,6 +1,7 @@
 /**
- * System-Metriken-Worker: erfasst CPU-/RAM-Auslastung und Prozess-
- * Statistiken in regelmäßigen Abständen.
+ * Systemmetriken: CPU-/RAM-Auslastung und Prozess-Statistiken. Gemessen
+ * wird im Bun Worker `workers/metrics-sampler.ts`; hier werden die Samples
+ * gehalten und gespeichert.
  *
  * Zwei Ebenen:
  * - **Live-Ring** (nur im Speicher): die 2-s-Rohsamples. Sie landen nie
@@ -9,8 +10,8 @@
  *   Fenster abgeschlossen, wird es aus dem Ring kompaktiert, geschrieben
  *   und entfernt; Aggregate älter als 90 Tage werden gelöscht.
  */
-import { readProcStat, readSystemMemory } from "./system";
-import { readFileSync } from "node:fs";
+import { startWorker, workerScript } from "./workers/manager";
+import { SAMPLE_INTERVAL_MS, type RawSample } from "./workers/metrics-sampler-config";
 import { getDataSource } from "./db";
 import { MetricSample } from "./db/entities";
 
@@ -41,8 +42,6 @@ export interface MetricsSample {
   loadAvg: [number, number, number] | null;
 }
 
-/** Messintervall in ms. */
-const SAMPLE_INTERVAL_MS = 2000;
 /** Kompaktierungs-Fenster: die DB hält genau einen Wert je Fenster. */
 const COMPACT_WINDOW_MS = 15 * 60 * 1000;
 const windowStart = (t: number) => Math.floor(t / COMPACT_WINDOW_MS) * COMPACT_WINDOW_MS;
@@ -61,123 +60,35 @@ const state = ((globalThis as Record<PropertyKey, unknown>)[STATE_KEY] ??= {
   samples: [] as MetricsSample[],
   lastWindow: windowStart(Date.now()),
 }) as { samples: MetricsSample[]; lastWindow: number };
-let timer: ReturnType<typeof setInterval> | undefined;
 
-/** Vorheriger /proc/stat-Snapshot für CPU-Delta-Berechnung. */
-let prevSnapshot: { idle: number; total: number } | undefined;
-/** Vorheriger Prozess-CPU-Snapshot (kumulierte Sekunden + Zeitstempel). */
-let prevProcCpu: { cpuSeconds: number; t: number } | undefined;
-
-function readCpuSnapshot(): { idle: number; total: number } {
-  const line = readFileSync("/proc/stat", "utf8").split("\n")[0] ?? "";
-  const f = line.trim().split(/\s+/).slice(1).map(Number);
-  const idle = (f[3] ?? 0) + (f[4] ?? 0);
-  const total = f.reduce((a, b) => a + b, 0);
-  return { idle, total };
-}
-
-function readLoadAvg(): [number, number, number] | null {
-  try {
-    const raw = readFileSync("/proc/loadavg", "utf8").trim().split(/\s+/);
-    return [Number(raw[0]), Number(raw[1]), Number(raw[2])];
-  } catch {
-    return null;
+const WORKER_NAME = "Systemmetriken";
+/** Ein Sample aus dem Worker in den Ring-Puffer übernehmen. */
+function recordSample(raw: RawSample): void {
+  const sample: MetricsSample = { ...raw, heapUsedBytes: process.memoryUsage().heapUsed };
+  state.samples.push(sample);
+  if (state.samples.length > MAX_SAMPLES) {
+    state.samples.splice(0, state.samples.length - MAX_SAMPLES);
   }
-}
-
-/** Ein Sample aufnehmen und in den Ring-Puffer schreiben. */
-function takeSample(): MetricsSample {
-  const mem = process.memoryUsage();
-  const proc = readProcStat();
-  const sysMem = readSystemMemory();
-
-  // CPU-Delta zum vorherigen Snapshot:
-  let cpuPercent: number | null = null;
-  try {
-    const now = readCpuSnapshot();
-    if (prevSnapshot) {
-      const dTotal = now.total - prevSnapshot.total;
-      const dIdle = now.idle - prevSnapshot.idle;
-      cpuPercent = dTotal > 0 ? ((dTotal - dIdle) / dTotal) * 100 : null;
-    }
-    prevSnapshot = now;
-  } catch {
-    // /proc/stat nicht lesbar — cpuPercent bleibt null.
+  if (windowStart(sample.t) !== state.lastWindow) {
+    state.lastWindow = windowStart(sample.t);
+    void flushRing(sample.t);
   }
-
-  // CPU-% des EIGENEN Prozesses auf GESAMTSYSTEM-BASIS: Delta der
-  // kumulierten CPU-Zeit geteilt durch (Wandzeit × Kernanzahl). Bei
-  // 10 Kernen und einem Kern Volllast ergibt das 10 % — die Linie ist
-  // damit direkt mit der System-CPU-%-Linie vergleichbar.
-  let processCpuPercent: number | null = null;
-  const now = Date.now();
-  if (proc && prevProcCpu) {
-    const dCpu = proc.cpuSeconds - prevProcCpu.cpuSeconds;
-    const dWall = (now - prevProcCpu.t) / 1000;
-    if (dWall > 0) {
-      processCpuPercent = (dCpu / (dWall * proc.cpuCount)) * 100;
-    }
-  }
-  if (proc) prevProcCpu = { cpuSeconds: proc.cpuSeconds, t: now };
-
-  return {
-    t: now,
-    cpuPercent,
-    processCpuPercent,
-    processCpuSeconds: proc?.cpuSeconds ?? null,
-    processRssBytes: mem.rss,
-    heapUsedBytes: mem.heapUsed,
-    threads: proc?.threads ?? null,
-    memTotalBytes: sysMem.total,
-    memUsedBytes: sysMem.used,
-    memAvailableBytes: sysMem.available,
-    loadAvg: readLoadAvg(),
-  };
 }
 
 /**
- * Worker starten: sofort ein Erst-Sample (ohne CPU-%, da kein
- * Vorwert), dann alle SAMPLE_INTERVAL_MS. Idempotent — mehrfaches
- * Aufrufen startet den Timer nicht erneut.
- *
- * Alle Timer-Handles liegen auf globalThis (als ARRAY): Bei `bun --hot`
- * ersetzt der Reload das Modul (neue Modul-Instanz, neues `timer`-Feld
- * = undefined), die ALLEN alten Intervalle laufen aber im Closure der
- * alten Module weiter. Ohne globalen Griff würde jeder Reload einen
- * ZUSÄTZLICHEN Worker-Timer starten → Bursts paralleler Samples
- * (beobachtet: ~19 Timer nach mehreren Reloads). Deshalb: ALLE alten
- * Handles stoppen, dann genau einen neuen setzen.
+ * Den Mess-Worker starten. `restartable` ersetzt einen bereits laufenden
+ * (nach `bun --hot`), damit nie zwei parallel messen.
  */
-const TIMERS_KEY = Symbol.for("grasp:metrics-timers");
-
 export function startMetricsWorker(): void {
-  const g = globalThis as Record<PropertyKey, unknown>;
-  if (timer) return;
-  // ALTE Timer (aus vorherigen Modul-Reloads) stoppen, damit nicht
-  // Dutzende Worker parallel in die DB schreiben.
-  const old = g[TIMERS_KEY] as ReturnType<typeof setInterval>[] | undefined;
-  if (old?.length) {
-    for (const t of old) clearInterval(t);
-    g[TIMERS_KEY] = [];
-  }
   void compactDb();
-  const tick = () => {
-    const sample = takeSample();
-    state.samples.push(sample);
-    if (state.samples.length > MAX_SAMPLES) {
-      state.samples.splice(0, state.samples.length - MAX_SAMPLES);
-    }
-    if (windowStart(sample.t) !== state.lastWindow) {
-      state.lastWindow = windowStart(sample.t);
-      void flushRing(sample.t);
-    }
-  };
-  tick();
-  timer = setInterval(tick, SAMPLE_INTERVAL_MS);
-  timer.unref?.(); // hält den Prozess nicht offen
-  const timers = (g[TIMERS_KEY] as ReturnType<typeof setInterval>[]) ?? [];
-  timers.push(timer);
-  g[TIMERS_KEY] = timers;
+  startWorker({
+    name: WORKER_NAME,
+    script: workerScript("metrics-sampler.ts"),
+    // Ein Abbruch würde die Überwachung bis zum Neustart abschalten.
+    abortable: false,
+    restartable: true,
+    onMessage: (message) => recordSample(message as RawSample),
+  });
 }
 
 /** Samples eines Fensters zusammenfassen: CPU gemittelt, Rest Maximum. */
@@ -240,6 +151,9 @@ export async function flushRing(now = Date.now()): Promise<void> {
     console.error("metrics: flush fehlgeschlagen", error);
   }
 }
+
+/** Alles schreiben, auch das laufende Fenster (vor einem Server-Neustart). */
+export const flushAll = () => flushRing(Date.now() + COMPACT_WINDOW_MS);
 
 /**
  * Die DB auf das Fensterraster bringen: Fenster mit mehreren Zeilen oder
