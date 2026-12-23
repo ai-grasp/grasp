@@ -7,7 +7,6 @@ import {
   useProject,
   useProjectKeys,
   useRepoSnapshot,
-  useRepoStats,
   useSyncRepo,
   useUpdateRepo,
   type Repository,
@@ -35,8 +34,9 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const [expanded, setExpanded] = useState(false);
-  const { data: stats, isPending, error } = useRepoStats(slug, repo.id, expanded);
-  const { data: snapshot } = useRepoSnapshot(slug, repo.id, expanded);
+  // Aus der DB (Repo-Sync) — keine Live-Abfrage beim Provider.
+  const { data: snapshot, isPending, error } = useRepoSnapshot(slug, repo.id, expanded);
+  const stats = snapshot?.stats;
   const sync = useSyncRepo(slug, repo.id);
   const updateRepo = useUpdateRepo(slug);
   const [showSettings, setShowSettings] = useState(false);
@@ -143,6 +143,8 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
         <div className="repo-stats">
           {isPending && <p className="muted">{t("projectDetail.loadingStats")}</p>}
           {error && <p className="error">{String(error)}</p>}
+          {snapshot === null && <p className="muted">{t("projectDetail.notSynced")}</p>}
+          {snapshot && !stats && <p className="muted">{t("projectDetail.noStats")}</p>}
           {stats && (
             <dl className="stats-grid">
               <div>
@@ -183,13 +185,6 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
                 </span>
               ))}
             </div>
-          )}
-          {snapshot && (
-            <p className="muted stats-note">
-              {t("projectDetail.syncedAt", {
-                time: new Date(snapshot.syncedAt).toLocaleString(locale),
-              })}
-            </p>
           )}
           {repo.tokenUser && (
             <p className="stats-note">

@@ -42,26 +42,13 @@ export interface RepoTestResult {
   sshUser?: string | null;
 }
 
-/** Repo-Statistiken (live von der Provider-API). */
+/** Repo-Statistiken, wie sie der Repo-Sync gespeichert hat. */
 export interface RepoStats {
   commits: number | null;
   pullRequests: number | null;
   issues: number | null;
   branches: number | null;
   fetchedAt: string;
-}
-
-/** Stats eines Repos lazy laden (Expand in der UI). */
-export function useRepoStats(slug: string, repoId: number, enabled: boolean) {
-  return useQuery({
-    queryKey: ["projects", slug, "repos", repoId, "stats"],
-    queryFn: () =>
-      fetchJson<RepoStats>(
-        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/stats`,
-      ),
-    enabled: enabled && repoId > 0,
-    staleTime: 5 * 60 * 1000,
-  });
 }
 
 /** Repo-Einstellungen anpassen (PAT / Branch) — jederzeit möglich. */
@@ -326,6 +313,8 @@ export function useRepoSnapshot(slug: string, repoId: number, enabled: boolean) 
       return (await res.json()) as RepoSnapshot;
     },
     enabled,
+    // Neue Repos gleicht der Worker innerhalb einer Minute ab.
+    refetchInterval: (query) => (query.state.data ? 60_000 : 5000),
   });
 }
 
@@ -340,10 +329,6 @@ export function useSyncRepo(slug: string, repoId: number) {
       ),
     onSuccess: (snapshot) => {
       queryClient.setQueryData([...repoKey(slug, repoId), "snapshot"], snapshot);
-      // Gleiche Zahlen auch in der Statistik zeigen, ohne erneut abzufragen.
-      if (snapshot.stats) {
-        queryClient.setQueryData([...repoKey(slug, repoId), "stats"], snapshot.stats);
-      }
     },
   });
 }
