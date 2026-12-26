@@ -1,7 +1,8 @@
 import { Elysia, t } from "elysia";
-import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES, Workflow, ProjectGroup } from "../db/entities";
+import { RepoFile, Project, RepoSnapshot, Repository, Task, TASK_STATUSES, Workflow, ProjectGroup } from "../db/entities";
 import { syncRepo } from "../repo-sync";
-import { searchFiles } from "../repo-index";
+import { listDirectory } from "../repo-index";
+import { readFile } from "../repo-git";
 import { isAgentAvailable } from "../agent-availability";
 import { findGroup, matchGroups, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../workflow-query";
 import { cleanMembers, reposLosingGroups } from "../project-groups";
@@ -338,7 +339,48 @@ export default new Elysia({ prefix: "/api/projects" })
       }),
     },
   )
-  // Suche in den indexierten Pfaden des Default-Branches.
+  // Inhalt einer indexierten Datei, frisch per git geholt.
+  .get(
+    "/:projectId/repos/:repoId/files/content",
+    async ({ params, query, status, request, server }) => {
+      // Große Repos zu klonen dauert länger als das Standard-Timeout.
+      server?.timeout(request, 180);
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      // token ist select: false — explizit laden.
+      const repo =
+        projectId === null
+          ? null
+          : await ds.getRepository(Repository).findOne({
+              where: { id: Number(params.repoId), projectId },
+              select: { id: true, cloneUrl: true, token: true, provider: true, defaultBranch: true },
+            });
+      // Nur Pfade aus dem Index: nichts anderes erreicht git.
+      if (
+        !repo ||
+        !(await ds.getRepository(RepoFile).existsBy({ repositoryId: repo.id, path: query.path }))
+      ) {
+        return status(404, { error: "File not found" });
+      }
+      const project = await findProjectForKeys(params.projectId);
+      try {
+        return json(
+          await readFile({ ...repo, sshKey: project?.privateKeyPem ?? null }, query.path),
+        );
+      } catch (error) {
+        console.error(error);
+        return status(502, { error: "Datei nicht abrufbar (Zugriff prüfen oder neu synchronisieren)" });
+      }
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+      query: t.Object({ path: t.String({ minLength: 1, maxLength: 4096 }) }),
+    },
+  )
+  // Ein Ordner aus dem Dateibaum des Default-Branches.
   .get(
     "/:projectId/repos/:repoId/files",
     async ({ params, query, status }) => {
@@ -351,14 +393,14 @@ export default new Elysia({ prefix: "/api/projects" })
       ) {
         return status(404, { error: "Repository not found" });
       }
-      return json(await searchFiles(repoId, query.q ?? ""));
+      return json(await listDirectory(repoId, query.dir));
     },
     {
       params: t.Object({
         projectId: projectParam,
         repoId: t.Numeric({ minimum: 1 }),
       }),
-      query: t.Object({ q: t.Optional(t.String({ maxLength: 200 })) }),
+      query: t.Object({ dir: t.Optional(t.String({ maxLength: 4096 })) }),
     },
   )
   // Bestehende Repo-Einstellungen anpassen: PAT jederzeit hinterlegbar

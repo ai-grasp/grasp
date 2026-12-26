@@ -112,8 +112,11 @@ zusätzlicher Einstiegspunkt ins `build`-Script.
 - `GET /:projectId/repos/:repoId/snapshot` — gespeicherte Statistiken und Labels.
   Der Worker „Repo-Sync“ gleicht jedes Repo alle 30 Minuten ab
   (`GRASP_REPO_SYNC_MINUTES`); Labels gibt es für GitHub, GitLab und Gitea
-- `GET /:projectId/repos/:repoId/files?q=` — Datei-/Pfadsuche im Default-Branch
-  (alle Wörter müssen vorkommen). Den Index baut der Repo-Sync über `git`
+- `GET /:projectId/repos/:repoId/files/content?path=` — Inhalt einer Datei des
+  Default-Branches (per `git`, bis 1 MB; Binärdateien ohne Inhalt)
+- `GET /:projectId/repos/:repoId/files?dir=` — Einträge eines Ordners im
+  Default-Branch (ohne `dir` die Wurzel), für den Dateibaum. Den Index baut der
+  Repo-Sync über `git`
 - `POST /:projectId/repos/:repoId/sync` — Repo sofort abgleichen
 - `GET / PUT /:projectId/repos/:repoId/workflow` — Workflow eines Repos:
   `{ enabled, rules: [{ query, agentId }] }`. Der Repo-Sync legt für offene
