@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { RepoIssue, WorkflowRule } from "../server/workflow-rules";
 
 export interface Project {
   id: number;
@@ -422,5 +423,95 @@ export function useFileSearch(slug: string, repoId: number, query: string) {
         `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/files?q=${encodeURIComponent(query)}`,
       ),
     placeholderData: (previous) => previous,
+  });
+}
+
+export interface Workflow {
+  enabled: boolean;
+  rules: WorkflowRule[];
+}
+
+const workflowUrl = (slug: string, repoId: number) =>
+  `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/workflow`;
+
+export function useWorkflow(slug: string, repoId: number) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "workflow"],
+    queryFn: () => fetchJson<Workflow>(workflowUrl(slug, repoId)),
+  });
+}
+
+export function useSaveWorkflow(slug: string, repoId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (workflow: Workflow) =>
+      sendJson<Workflow>(workflowUrl(slug, repoId), "PUT", workflow),
+    onSuccess: (workflow) => {
+      queryClient.setQueryData([...repoKey(slug, repoId), "workflow"], workflow);
+    },
+  });
+}
+
+export interface Task {
+  id: number;
+  title: string;
+  status: string;
+  agentId: number | null;
+  issueNumber: number | null;
+}
+
+export function useRepoTasks(slug: string, repoId: number) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "tasks"],
+    queryFn: () =>
+      fetchJson<Task[]>(`/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/tasks`),
+    refetchInterval: 10_000,
+  });
+}
+
+export function useRepoIssues(slug: string, repoId: number) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "issues"],
+    queryFn: async () => {
+      const res = await fetch(`/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/issues`);
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      return (await res.json()) as RepoIssue[];
+    },
+    // Fragt live beim Provider an: nicht bei jedem Öffnen (Rate-Limit).
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+export interface ProjectGroup {
+  id: number;
+  name: string;
+  members: string[];
+}
+
+const groupsUrl = (slug: string) => `/api/projects/${encodeURIComponent(slug)}/groups`;
+
+export function useProjectGroups(slug: string) {
+  return useQuery({
+    queryKey: ["projects", slug, "groups"],
+    queryFn: () => fetchJson<ProjectGroup[]>(groupsUrl(slug)),
+  });
+}
+
+/** Ohne `id` anlegen, sonst ändern. */
+export function useSaveGroup(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id?: number; name: string; members: string[] }) =>
+      sendJson<ProjectGroup>(id ? `${groupsUrl(slug)}/${id}` : groupsUrl(slug), id ? "PATCH" : "POST", body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects", slug, "groups"] }),
+  });
+}
+
+export function useDeleteGroup(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => sendJson(`${groupsUrl(slug)}/${id}`, "DELETE"),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects", slug, "groups"] }),
   });
 }

@@ -115,6 +115,23 @@ zusätzlicher Einstiegspunkt ins `build`-Script.
 - `GET /:projectId/repos/:repoId/files?q=` — Datei-/Pfadsuche im Default-Branch
   (alle Wörter müssen vorkommen). Den Index baut der Repo-Sync über `git`
 - `POST /:projectId/repos/:repoId/sync` — Repo sofort abgleichen
+- `GET / PUT /:projectId/repos/:repoId/workflow` — Workflow eines Repos:
+  `{ enabled, rules: [{ query, agentId }] }`. Der Repo-Sync legt für offene
+  Issues (GitHub, GitLab, Gitea) einen Task mit Status `queued` an. Die erste
+  passende Regel gewinnt. Abfragen: Felder `label`, `author`, `title`, `body`,
+  `assignee`, `milestone`;
+  Operatoren `= != ~ !~ IN NOT IN`, `IS [NOT] EMPTY`; `AND OR NOT` und Klammern; Gruppen (nur
+  GitHub) `maintainers() contributors() firstTimers() external() bots() codeowners()`
+  (jeder, der in `CODEOWNERS` im Default-Branch steht; Teams nur mit PAT und
+  `read:org`), z.B.
+  `label = bug AND author NOT IN bots()`. Lässt sich eine Regel nicht
+  entscheiden, wartet das Issue
+- `GET / POST /:projectId/groups`, `PATCH / DELETE …/:groupId` — eigene
+  Nutzergruppen (`{ name, members }`), in Regeln als
+  `author IN group("Core-Team")`. `*` ist ein Platzhalter:
+  `group("team-*")`, `group(*)` für alle eigenen. Umbenennen und Löschen ist
+  gesperrt, wenn danach ein Name oder Muster einer Regel auf nichts mehr passt
+- `GET /:projectId/repos/:repoId/issues` — offene Issues für die Vorschau
 - `GET /:projectId/repos/:repoId/tasks` · `POST …` — Tasks eines Repos
 - `PATCH …/tasks/:taskId` — Task-Status etc.
 - `GET /:projectId/tasks` — alle Tasks des Projekts

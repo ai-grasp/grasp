@@ -3,10 +3,11 @@
  * Bun Worker `workers/repo-sync-worker.ts`, gespeichert wird hier.
  */
 import { getDataSource } from "./db";
-import { Project, RepoIndex, RepoSnapshot, Repository } from "./db/entities";
+import { Project, RepoIndex, RepoSnapshot, Repository, Workflow } from "./db/entities";
 import { indexRepo } from "./repo-git-index";
 import { saveIndex } from "./repo-index";
-import { fetchRepoLabels, fetchRepoStats } from "./repo-probe";
+import { fetchRepoIssues, fetchRepoLabels, fetchRepoStats } from "./repo-probe";
+import { routeIssues } from "./workflow";
 import { startWorker, workerScript } from "./workers/manager";
 import type { SyncRequest, SyncTarget, SyncTargets } from "./workers/repo-sync-protocol";
 
@@ -46,6 +47,7 @@ async function syncTarget(repoId: number): Promise<SyncTarget | null> {
     sshKey: project?.privateKeyPem ?? null,
     // Nach einem Branch-Wechsel neu indexieren, auch bei gleichem Commit.
     indexedCommit: index?.branch === defaultBranch ? index.commit : null,
+    workflow: await ds.getRepository(Workflow).existsBy({ repositoryId: repoId, enabled: true }),
   };
 }
 
@@ -84,12 +86,14 @@ export async function saveSnapshot(
 export async function syncRepo(repoId: number) {
   const target = await syncTarget(repoId);
   if (!target) return null;
-  const [stats, labels, index] = await Promise.all([
+  const [stats, labels, index, issues] = await Promise.all([
     fetchRepoStats(target),
     fetchRepoLabels(target),
     indexRepo(target),
+    target.workflow ? fetchRepoIssues(target) : null,
   ]);
   await saveIndex(repoId, index);
+  if (issues) await routeIssues(repoId, issues);
   const statsEmpty =
     !stats ||
     [stats.commits, stats.pullRequests, stats.issues, stats.branches].every((v) => v === null);
@@ -115,7 +119,11 @@ export function startRepoSync(): void {
                 return [];
               })
               .then((repos) => reply({ type: "targets", repos } satisfies SyncTargets))
-          : request.type === "index"
+          : request.type === "issues"
+            ? routeIssues(request.repoId, request.issues).then((created) => {
+                if (created) console.log(`repo-sync: ${created} Issue(s) an Agenten weitergeleitet`);
+              })
+            : request.type === "index"
             ? saveIndex(request.repoId, request.result)
             : saveSnapshot(request);
       handle.catch((error) => console.error("repo-sync: nicht gespeichert", error));
