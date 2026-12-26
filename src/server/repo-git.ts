@@ -71,6 +71,21 @@ async function gitEnv(target: GitTarget, dir: string, protocols: string) {
   return env;
 }
 
+/** Nur der letzte Commit des Default-Branches, ohne Dateiinhalte. */
+async function cloneHead(
+  target: GitTarget,
+  dir: string,
+  env: Record<string, string | undefined>,
+): Promise<string> {
+  const repo = join(dir, "repo");
+  await git(
+    ["clone", "--quiet", "--bare", "--depth=1", "--filter=blob:none", "--no-tags",
+      `--branch=${target.defaultBranch}`, "--", target.cloneUrl, repo],
+    env,
+  );
+  return repo;
+}
+
 /**
  * Alle Dateipfade des Default-Branches. null, wenn er noch auf
  * `knownCommit` steht.
@@ -89,15 +104,43 @@ export async function listFiles(
     if (!commit) throw new Error(`Branch "${branch}" nicht gefunden`);
     if (commit === knownCommit) return null;
 
-    const repo = join(dir, "repo");
-    await git(
-      ["clone", "--quiet", "--bare", "--depth=1", "--filter=blob:none", "--no-tags",
-        `--branch=${branch}`, "--", target.cloneUrl, repo],
-      env,
-    );
+    const repo = await cloneHead(target, dir, env);
     const tree = await git(["-C", repo, "ls-tree", "-r", "-z", "--name-only", "HEAD"], env);
     const cloned = (await git(["-C", repo, "rev-parse", "HEAD"], env)).trim();
     return { commit: cloned, branch, paths: tree.split("\0").filter(Boolean) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** Größere Dateien werden nicht angezeigt. */
+export const MAX_FILE_BYTES = 1024 * 1024;
+
+export interface FileContent {
+  commit: string;
+  size: number;
+  /** null bei Binär- und zu großen Dateien. */
+  content: string | null;
+  binary: boolean;
+}
+
+/** Eine Datei vom Stand des Default-Branches; git lädt nur ihren Inhalt nach. */
+export async function readFile(
+  target: GitTarget,
+  path: string,
+  protocols = "https:ssh",
+): Promise<FileContent> {
+  const dir = await mkdtemp(join(tmpdir(), "grasp-file-"));
+  try {
+    const env = await gitEnv(target, dir, protocols);
+    const repo = await cloneHead(target, dir, env);
+    const commit = (await git(["-C", repo, "rev-parse", "HEAD"], env)).trim();
+    const object = `HEAD:${path}`;
+    const size = Number(await git(["-C", repo, "cat-file", "-s", object], env));
+    if (size > MAX_FILE_BYTES) return { commit, size, content: null, binary: false };
+    const text = await git(["-C", repo, "cat-file", "blob", object], env);
+    const binary = text.includes("\0");
+    return { commit, size, content: binary ? null : text, binary };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

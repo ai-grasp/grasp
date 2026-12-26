@@ -403,7 +403,7 @@ export function useUpdateAgent(projectId?: number) {
   });
 }
 
-export interface FileSearch {
+export interface FileTree {
   index: {
     commit: string | null;
     branch: string | null;
@@ -411,18 +411,16 @@ export interface FileSearch {
     indexedAt: number | null;
     error: string | null;
   } | null;
-  matches: string[];
-  total: number;
+  entries: { name: string; path: string; directory: boolean }[];
 }
 
-export function useFileSearch(slug: string, repoId: number, query: string) {
+export function useDirectory(slug: string, repoId: number, dir: string) {
   return useQuery({
-    queryKey: [...repoKey(slug, repoId), "files", query],
+    queryKey: [...repoKey(slug, repoId), "files", dir],
     queryFn: () =>
-      fetchJson<FileSearch>(
-        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/files?q=${encodeURIComponent(query)}`,
+      fetchJson<FileTree>(
+        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/files?dir=${encodeURIComponent(dir)}`,
       ),
-    placeholderData: (previous) => previous,
   });
 }
 
@@ -513,5 +511,27 @@ export function useDeleteGroup(slug: string) {
   return useMutation({
     mutationFn: (id: number) => sendJson(`${groupsUrl(slug)}/${id}`, "DELETE"),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["projects", slug, "groups"] }),
+  });
+}
+
+export interface FileContent {
+  commit: string;
+  size: number;
+  content: string | null;
+  binary: boolean;
+}
+
+export function useFileContent(slug: string, repoId: number, path: string) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "files", "content", path],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/files/content?path=${encodeURIComponent(path)}`,
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? `${res.status} ${res.statusText}`);
+      return data as FileContent;
+    },
+    retry: false,
   });
 }

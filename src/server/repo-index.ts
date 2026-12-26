@@ -1,4 +1,4 @@
-/** Dateiindex je Repo speichern und durchsuchen. */
+/** Dateiindex je Repo speichern und als Baum lesen. */
 import { getDataSource } from "./db";
 import { RepoFile, RepoIndex, Repository } from "./db/entities";
 import type { FileList } from "./repo-git";
@@ -37,22 +37,34 @@ export async function saveIndex(repositoryId: number, result: IndexResult, now =
   });
 }
 
-/** Pfade, die alle Suchwörter enthalten (ohne Groß-/Kleinschreibung), kurze zuerst. */
-export async function searchFiles(repositoryId: number, query: string, limit = 50) {
+export interface TreeEntry {
+  name: string;
+  path: string;
+  directory: boolean;
+}
+
+/** Die direkten Einträge eines Ordners ("" = Wurzel), Ordner zuerst. */
+export async function listDirectory(repositoryId: number, dir = "") {
   const ds = await getDataSource();
   const index = await ds.getRepository(RepoIndex).findOneBy({ repositoryId });
-  const terms = query.trim().split(/\s+/).filter(Boolean);
-  let matches: string[] = [];
-  let total = 0;
-  if (terms.length) {
-    const where = `repositoryId = ?${" AND path LIKE ? ESCAPE '\\'".repeat(terms.length)}`;
-    const params = [repositoryId, ...terms.map((t) => `%${t.replace(/[\\%_]/g, "\\$&")}%`)];
-    const rows: { path: string }[] = await ds.query(
-      `SELECT path FROM repo_file WHERE ${where} ORDER BY length(path), path LIMIT ${Number(limit)}`,
-      params,
-    );
-    matches = rows.map((r) => r.path);
-    total = (await ds.query(`SELECT COUNT(*) AS n FROM repo_file WHERE ${where}`, params))[0].n;
-  }
-  return { index, matches, total };
+  const prefix = dir ? `${dir}/` : "";
+  // Bereich statt LIKE: nutzt den Primärschlüssel und kennt keine
+  // Platzhalter. "0" folgt direkt auf "/".
+  const range = dir ? " AND path >= ? AND path < ?" : "";
+  const rows: { name: string; directory: number }[] = await ds.query(
+    `SELECT CASE WHEN slash > 0 THEN substr(rest, 1, slash - 1) ELSE rest END AS name,
+            slash > 0 AS directory
+       FROM (SELECT rest, instr(rest, '/') AS slash
+               FROM (SELECT substr(path, length(?) + 1) AS rest
+                       FROM repo_file WHERE repositoryId = ?${range}))
+      GROUP BY 1, 2
+      ORDER BY 2 DESC, 1 COLLATE NOCASE`,
+    [prefix, repositoryId, ...(dir ? [prefix, `${dir}0`] : [])],
+  );
+  const entries: TreeEntry[] = rows.map((r) => ({
+    name: r.name,
+    path: prefix + r.name,
+    directory: r.directory === 1,
+  }));
+  return { index, entries };
 }

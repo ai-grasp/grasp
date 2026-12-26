@@ -669,28 +669,50 @@ p {
 /* hmr2 */
 
 /* ---- Dateisuche im Repo ---- */
-.repo-search {
+.repo-tree {
   margin-top: 0.9rem;
 }
 
-.repo-search input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: inherit;
-  font: inherit;
-}
-
-.repo-search-results {
-  list-style: none;
-  margin: 0.4rem 0 0;
-  padding: 0;
-  max-height: 18rem;
+.repo-tree-scroll {
+  max-height: 24rem;
   overflow: auto;
   font-family: monospace;
-  font-size: 0.8rem;
-  word-break: break-all;
+  font-size: 0.85rem;
+}
+
+.repo-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.repo-tree ul ul {
+  padding-left: 1.1rem;
+}
+
+.repo-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  padding: 0.1rem 0.25rem;
+  white-space: nowrap;
+}
+
+.repo-tree button.repo-tree-row {
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo-tree button.repo-tree-row:hover {
+  background: var(--border);
+}
+
+.repo-tree-gap {
+  width: 1em;
 }

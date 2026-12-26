@@ -87,11 +87,11 @@
     "patPlaceholderSsh": "Optional auch für SSH",
     "testPat": "PAT testen",
     "testingPat": "Teste PAT…",
-    "search": {
-      "placeholder": "Dateien und Pfade suchen …",
+    "files": {
       "indexed": "{{count}} Dateien auf {{branch}} ({{commit}}), Stand: {{time}}",
       "notIndexed": "Noch nicht indexiert. Mit ↻ sofort indexieren.",
-      "results": "{{shown}} von {{total}} Treffern"
+      "binary": "Binärdatei, keine Vorschau.",
+      "tooLarge": "Die Datei ist größer als 1 MB und wird nicht angezeigt."
     }
   },
   "system": {

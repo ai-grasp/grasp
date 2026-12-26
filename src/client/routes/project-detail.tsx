@@ -12,7 +12,7 @@ import {
   type Repository,
   type RepoTestResult,
 } from "../api";
-import { RepoFileSearch } from "../RepoFileSearch";
+import { RepoFileTree } from "../RepoFileTree";
 import { RepoWorkflow } from "../RepoWorkflow";
 import { ProjectGroups } from "../ProjectGroups";
 import { AgentsSection } from "../AgentsSection";
@@ -202,7 +202,7 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
               ))}
             </div>
           )}
-          <RepoFileSearch slug={slug} repoId={repo.id} />
+          <RepoFileTree slug={slug} repoId={repo.id} />
           {repo.tokenUser && (
             <p className="stats-note">
               {t("projectDetail.patUser", { user: repo.tokenUser })}
