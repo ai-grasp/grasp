@@ -19,7 +19,7 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { decide } from "../server/workflow-rules";
-import { findGroup, parseQuery, usedCustomGroups, usedGroups, type Group } from "../server/workflow-query";
+import { matchGroups, parseQuery, usedCustomGroups, usedGroups, type Group } from "../server/workflow-query";
 import { QueryEditor } from "./QueryEditor";
 import {
   useAgents,
@@ -68,7 +68,7 @@ const isValid = (query: string, { groups, customGroups }: { groups: boolean; cus
     const known = customGroups.map((name) => ({ name }));
     return (
       (usedGroups(expr).length === 0 || groups) &&
-      usedCustomGroups(expr).every((name) => findGroup(known, name))
+      usedCustomGroups(expr).every((name) => matchGroups(known, name).length > 0)
     );
   } catch {
     return false;

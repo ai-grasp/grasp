@@ -238,8 +238,8 @@
     "tasks": "Forwarded issues",
     "noTasks": "None yet.",
     "query": "Query",
-    "syntax": "Fields: label, author, title, body, assignee, milestone. ~ means “contains”. IS EMPTY means “has no value”. Own groups: group(\"Name\"). Ctrl+Space shows suggestions.",
-    "syntaxGroups": "Fields: label, author, title, body, assignee, milestone. ~ means “contains”. IS EMPTY means “has no value”. Groups: maintainers(), contributors() (excluding maintainers), firstTimers(), external(), bots(), codeowners(). Own groups: group(\"Name\"). Ctrl+Space shows suggestions.",
+    "syntax": "Fields: label, author, title, body, assignee, milestone. ~ means “contains”. IS EMPTY means “has no value”. Own groups: group(\"Name\"), group(\"team-*\") or group(*) for all. Ctrl+Space shows suggestions.",
+    "syntaxGroups": "Fields: label, author, title, body, assignee, milestone. ~ means “contains”. IS EMPTY means “has no value”. Groups: maintainers(), contributors() (excluding maintainers), firstTimers(), external(), bots(), codeowners(). Own groups: group(\"Name\"), group(\"team-*\") or group(*) for all. Ctrl+Space shows suggestions.",
     "needsToken": "Without a PAT, GitHub may report private org members as external. Add a PAT to the repo to use role groups.",
     "preview": "Preview (issues not yet forwarded)",
     "previewUnavailable": "Issues unavailable; no preview.",
@@ -258,7 +258,8 @@
       "groupNeedsIn": "Use groups with IN or NOT IN.",
       "trailing": "Missing AND or OR.",
       "tooDeep": "Nested too deeply.",
-      "noGroups": "Built-in groups are currently only available for GitHub."
+      "noGroups": "Built-in groups are currently only available for GitHub.",
+      "noMatchingGroup": "No own group matches “{{detail}}”."
     },
     "previewInvalid": "Fix the marked errors first.",
     "codeownersUnknown": "CODEOWNERS cannot be fully resolved: the file is missing, teams need a PAT with read:org, or it lists email addresses. Affected issues wait."

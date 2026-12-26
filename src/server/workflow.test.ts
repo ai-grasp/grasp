@@ -113,7 +113,7 @@ test("Vorschläge passen zur Cursorposition", () => {
   expect(at("assignee IS NOT ")).toEqual(["EMPTY"]);
   expect(at("assignee IS NOT EMPTY ")).toEqual(["AND", "OR"]);
   expect(at("author IN ")).toContain('group("Core Team")');
-  expect(at("author IN group(")).toEqual(['"Core Team"']);
+  expect(at("author IN group(")).toEqual(['"Core Team"', "*"]);
   expect(at('author IN (group("Core Team"')).toEqual([")"]);
   expect(at('author IN (group("Core Team"), ')).toContain("ann");
   expect(at('author IN group("Core Team") ')).toEqual(["AND", "OR"]);
@@ -191,6 +191,19 @@ test("Eigene Gruppen: Auswertung und Schutz vor Löschen", async () => {
   expect(check('author NOT IN group("Core Team")', "bob")).toBe(true);
   expect(check("author NOT IN group(gone)")).toBeNull();
 
+  const teams = [
+    { name: "team-web", members: ["ann"] },
+    { name: "Team-API", members: ["bob"] },
+    { name: "extern", members: ["eve"] },
+  ];
+  const match = (query: string, author: string) => evaluate(parseQuery(query), issue(1, [], author), teams);
+  expect([match('author IN group("team-*")', "bob"), match("author IN group(team-*)", "eve")]).toEqual([true, false]);
+  expect([match("author IN group(*)", "eve"), match("author NOT IN group(*)", "zoe")]).toEqual([true, true]);
+  expect(match('author IN group("*-a*i")', "bob")).toBe(true);
+  expect(match("author IN group(ops-*)", "ann")).toBeNull();
+  // Ohne jede Gruppe trifft NOT IN group(*) nicht einfach alle.
+  expect(evaluate(parseQuery("author NOT IN group(*)"), issue(1), [])).toBeNull();
+
   const { default: routes } = await import("./routes/repos");
   const { getDataSource } = await import("./db");
   const { Project, Repository } = await import("./db/entities");
@@ -229,6 +242,13 @@ test("Eigene Gruppen: Auswertung und Schutz vor Löschen", async () => {
   expect((await call("DELETE", path)).status).toBe(409);
   expect((await call("PATCH", path, { name: "Other", members: [] })).status).toBe(409);
   expect((await call("PATCH", path, { name: "Core", members: ["bob"] })).status).toBe(200);
+  // Muster: gesperrt ist nur, was die letzte passende Gruppe wegnimmt.
+  expect((await save("author NOT IN group(co*)")).status).toBe(200);
+  expect((await call("PATCH", path, { name: "Cops", members: ["bob"] })).status).toBe(200);
+  expect((await call("DELETE", path)).status).toBe(409);
+  const second = await call("POST", "groups", { name: "Code", members: [] });
+  expect((await call("DELETE", `groups/${second.body.id}`)).status).toBe(200);
+  expect((await call("POST", "groups", { name: "a*", members: [] })).status).toBe(422);
   await save("");
   expect((await call("DELETE", path)).status).toBe(200);
   await ds.getRepository(Project).delete(project.id);

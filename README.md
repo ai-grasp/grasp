@@ -128,8 +128,9 @@ zusätzlicher Einstiegspunkt ins `build`-Script.
   entscheiden, wartet das Issue
 - `GET / POST /:projectId/groups`, `PATCH / DELETE …/:groupId` — eigene
   Nutzergruppen (`{ name, members }`), in Regeln als
-  `author IN group("Core-Team")`. Von einer Regel genutzte Gruppen lassen sich
-  weder umbenennen noch löschen
+  `author IN group("Core-Team")`. `*` ist ein Platzhalter:
+  `group("team-*")`, `group(*)` für alle eigenen. Umbenennen und Löschen ist
+  gesperrt, wenn danach ein Name oder Muster einer Regel auf nichts mehr passt
 - `GET /:projectId/repos/:repoId/issues` — offene Issues für die Vorschau
 - `GET /:projectId/repos/:repoId/tasks` · `POST …` — Tasks eines Repos
 - `PATCH …/tasks/:taskId` — Task-Status etc.

@@ -114,6 +114,7 @@ export function complete(source: string, cursor: number, context: CompletionCont
       ? make("group", [
           ...(context.groups ? GROUPS.map((g) => `${g}()`) : []),
           ...context.customGroups.map((name) => `group(${quote(name)})`),
+          ...(context.customGroups.length ? ["group(*)"] : []),
         ])
       : [];
 
@@ -132,7 +133,7 @@ export function complete(source: string, cursor: number, context: CompletionCont
     set: () => [...groups(), ...make("keyword", ["("])],
     item: () => [...groups(), ...values()],
     itemEnd: () => make("keyword", [",", ")"]),
-    groupName: () => make("value", context.customGroups.map(quote)),
+    groupName: () => make("value", [...context.customGroups.map(quote), ...(quoted ? [] : ["*"])]),
     groupClose: () => make("keyword", [")"]),
     join: () => make("keyword", ["AND", "OR"]),
   }[state]();

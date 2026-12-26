@@ -235,6 +235,28 @@ export function usedCustomGroups(expr: Expr | null): string[] {
 export const findGroup = <T extends { name: string }>(groups: T[], name: string) =>
   groups.find((g) => g.name.toLowerCase() === name.toLowerCase());
 
+/** `*` steht für beliebig viele Zeichen; Groß-/Kleinschreibung zählt nicht. */
+function matchesName(name: string, pattern: string): boolean {
+  const parts = pattern.toLowerCase().split("*");
+  const value = name.toLowerCase();
+  if (parts.length === 1) return value === parts[0];
+  const first = parts.shift()!;
+  const last = parts.pop()!;
+  if (!value.startsWith(first)) return false;
+  // Ohne RegExp: viele `*` dürfen nicht zu endlosem Backtracking führen.
+  let pos = first.length;
+  for (const part of parts) {
+    const at = value.indexOf(part, pos);
+    if (at < 0) return false;
+    pos = at + part.length;
+  }
+  return value.length - last.length >= pos && value.endsWith(last);
+}
+
+/** Alle Gruppen, die ein Name oder Muster wie `team-*` meint. */
+export const matchGroups = <T extends { name: string }>(groups: T[], pattern: string): T[] =>
+  groups.filter((g) => matchesName(g.name, pattern));
+
 /** true/false, oder null = lässt sich nicht feststellen. */
 export type Truth = boolean | null;
 
@@ -283,9 +305,11 @@ export function evaluate(expr: Expr | null, issue: QueryIssue, groups: CustomGro
     expr.values.map((v) => {
       if ("group" in v) return inGroup(v.group, issue);
       if ("custom" in v) {
-        // Gibt es die Gruppe nicht (mehr), ist die Zugehörigkeit unbekannt.
-        const group = findGroup(groups, v.custom);
-        return group ? group.members.some((m) => actual.includes(m.toLowerCase())) : null;
+        // Passt keine Gruppe (mehr), ist die Zugehörigkeit unbekannt.
+        const matching = matchGroups(groups, v.custom);
+        return matching.length
+          ? matching.some((g) => g.members.some((m) => actual.includes(m.toLowerCase())))
+          : null;
       }
       const wanted = v.text.toLowerCase();
       return actual.some((a) => (expr.contains ? a.includes(wanted) : a === wanted));

@@ -3,8 +3,8 @@ import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES, Workflow, Proje
 import { syncRepo } from "../repo-sync";
 import { searchFiles } from "../repo-index";
 import { isAgentAvailable } from "../agent-availability";
-import { findGroup, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../workflow-query";
-import { cleanMembers, reposUsingGroup } from "../project-groups";
+import { findGroup, matchGroups, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../workflow-query";
+import { cleanMembers, reposLosingGroups } from "../project-groups";
 import { getDataSource } from "../db";
 import { ensureProjectKeys, findProjectForKeys, rotateProjectKeys } from "../keys";
 import {
@@ -55,7 +55,8 @@ const resolveProjectId = async (param: string): Promise<number | null> => {
 };
 
 const groupBody = t.Object({
-  name: t.String({ pattern: "\\S", maxLength: 100 }),
+  // `*` ist in Regeln der Platzhalter.
+  name: t.String({ pattern: "^[^*]*[^*\\s][^*]*$", maxLength: 100 }),
   members: t.Array(t.String({ maxLength: 100 }), { maxItems: 500 }),
 });
 
@@ -473,10 +474,9 @@ export default new Elysia({ prefix: "/api/projects" })
       if (other && other.id !== group.id) {
         return status(409, { error: "A group with this name already exists" });
       }
-      if (name.toLowerCase() !== group.name.toLowerCase()) {
-        const used = await reposUsingGroup(ds, group.projectId, group.name);
-        if (used.length) return status(409, { error: `Group is used by the workflow of ${used.join(", ")}` });
-      }
+      const after = all.map((g) => (g.id === group.id ? { ...g, name } : g));
+      const used = await reposLosingGroups(ds, group.projectId, all, after);
+      if (used.length) return status(409, { error: `Group is used by the workflow of ${used.join(", ")}` });
       return json(await groups.save({ ...group, name, members: cleanMembers(body.members) }));
     },
     {
@@ -490,10 +490,11 @@ export default new Elysia({ prefix: "/api/projects" })
       const ds = await getDataSource();
       const projectId = await resolveProjectId(params.projectId);
       const groups = ds.getRepository(ProjectGroup);
-      const group =
-        projectId === null ? null : await groups.findOneBy({ id: params.groupId, projectId });
+      const all = projectId === null ? [] : await groups.findBy({ projectId });
+      const group = all.find((g) => g.id === params.groupId);
       if (!group) return status(404, { error: "Group not found" });
-      const used = await reposUsingGroup(ds, group.projectId, group.name);
+      const after = all.filter((g) => g.id !== group.id);
+      const used = await reposLosingGroups(ds, group.projectId, all, after);
       if (used.length) return status(409, { error: `Group is used by the workflow of ${used.join(", ")}` });
       await groups.delete(group.id);
       return json({ deleted: true });
@@ -542,9 +543,9 @@ export default new Elysia({ prefix: "/api/projects" })
           if (usedGroups(expr).length && repo.provider !== "github") {
             return status(422, { error: `Rule ${index + 1}: built-in groups are only available for GitHub` });
           }
-          const missing = usedCustomGroups(expr).find((name) => !findGroup(custom, name));
+          const missing = usedCustomGroups(expr).find((name) => !matchGroups(custom, name).length);
           if (missing !== undefined) {
-            return status(422, { error: `Rule ${index + 1}: unknown group "${missing}"` });
+            return status(422, { error: `Rule ${index + 1}: no group matches "${missing}"` });
           }
         } catch (error) {
           if (!(error instanceof QueryError)) throw error;

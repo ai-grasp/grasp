@@ -7,7 +7,7 @@ import { useTheme } from "@mui/material";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { complete, type CompletionContext } from "../server/workflow-complete";
-import { findGroup, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../server/workflow-query";
+import { matchGroups, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../server/workflow-query";
 
 /** Eingabefeld für eine Regelabfrage mit Vorschlägen und Fehlermarkierung. */
 export function QueryEditor({
@@ -55,8 +55,8 @@ export function QueryEditor({
         const whole = (message: string) => [{ from: 0, to: source.length, severity: "error" as const, message }];
         if (usedGroups(expr).length && !context.groups) return whole(t("workflow.error.noGroups"));
         const known = context.customGroups.map((name) => ({ name }));
-        const missing = usedCustomGroups(expr).find((name) => !findGroup(known, name));
-        return missing === undefined ? [] : whole(t("workflow.error.unknownGroup", { detail: missing }));
+        const missing = usedCustomGroups(expr).find((name) => !matchGroups(known, name).length);
+        return missing === undefined ? [] : whole(t("workflow.error.noMatchingGroup", { detail: missing }));
       } catch (error) {
         if (!(error instanceof QueryError)) throw error;
         // Am Ende der Eingabe ein Zeichen zurück, sonst ist nichts zu sehen.
