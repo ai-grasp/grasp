@@ -6,6 +6,8 @@
  * nebenbei der Provider erkannt (GitHub, GitLab, Bitbucket, Gitea,
  * Azure DevOps, …) anhand von Domain und Headers.
  */
+import { fetchCodeOwners, isCodeOwner } from "./codeowners";
+import type { RepoIssue } from "./workflow-rules";
 
 /** Erkannte oder nicht zuordenbare Git-Provider. */
 export type GitProvider =
@@ -613,6 +615,96 @@ async function lastPageFromLink(url: string, headers: Record<string, string>): P
   } catch {
     return null;
   }
+}
+
+/** Höchstens so viele Seiten offener Issues. */
+const MAX_ISSUE_PAGES = 10;
+
+interface ProviderIssue {
+  number: number;
+  iid: number;
+  title: string;
+  body?: string | null;
+  description?: string | null;
+  html_url?: string;
+  web_url?: string;
+  user?: { login: string; type?: string } | null;
+  author_association?: string;
+  author?: { username: string } | null;
+  assignees?: { login?: string; username?: string }[] | null;
+  milestone?: { title: string } | null;
+  labels?: (string | { name: string })[];
+  pull_request?: unknown;
+}
+
+/**
+ * Offene Issues ohne Pull Requests (GitHub, GitLab, Gitea), älteste zuerst.
+ * null, wenn sie nicht abrufbar sind.
+ */
+export async function fetchRepoIssues(opts: {
+  cloneUrl: string;
+  token?: string | null;
+  provider?: string;
+  /** Branch, aus dem CODEOWNERS gelesen wird. */
+  defaultBranch?: string;
+}): Promise<RepoIssue[] | null> {
+  const parsed = parseRepoUrl(opts.cloneUrl);
+  if (!parsed) return null;
+  const provider =
+    opts.provider && opts.provider !== "unknown"
+      ? (opts.provider as GitProvider)
+      : detectProviderFromHost(parsed.host);
+  if (provider !== "github" && provider !== "gitlab" && provider !== "gitea") return null;
+  const repoPath = parsed.path.replace(/\.git$/, "");
+
+  const headers: Record<string, string> = { Accept: "application/json", "User-Agent": "grasp" };
+  if (opts.token) headers.Authorization = bearerFor(provider, opts.token);
+  const base = `${repoApiUrl(provider, parsed.host, repoPath)}/issues`;
+  const size = provider === "gitea" ? 50 : 100;
+  const query = {
+    github: `state=open&sort=created&direction=asc&per_page=${size}`,
+    gitlab: `state=opened&order_by=created_at&sort=asc&per_page=${size}`,
+    gitea: `state=open&type=issues&limit=${size}`,
+  }[provider];
+
+  const issues: RepoIssue[] = [];
+  try {
+    for (let page = 1; page <= MAX_ISSUE_PAGES; page++) {
+      const res = await fetch(`${base}?${query}&page=${page}`, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return null;
+      const items = (await res.json()) as ProviderIssue[];
+      if (!Array.isArray(items)) return null;
+      for (const item of items) {
+        // GitHub liefert Pull Requests über denselben Endpunkt.
+        if (item.pull_request) continue;
+        issues.push({
+          number: provider === "gitlab" ? item.iid : item.number,
+          title: item.title,
+          body: item.body ?? item.description ?? "",
+          author: item.user?.login ?? item.author?.username ?? "",
+          labels: (item.labels ?? []).map((l) => (typeof l === "string" ? l : l.name)),
+          // Rolle und Kontotyp nennt nur GitHub am Issue selbst.
+          association: provider === "github" ? (item.author_association ?? null) : null,
+          bot: provider === "github" && item.user?.type ? item.user.type === "Bot" : null,
+          url: item.html_url ?? item.web_url ?? "",
+          assignees: (item.assignees ?? []).map((a) => a.login ?? a.username ?? ""),
+          milestone: item.milestone?.title ?? null,
+        });
+      }
+      if (items.length < size) break;
+    }
+  } catch {
+    return null;
+  }
+  if (provider === "github" && issues.length) {
+    const api = apiBaseForHost(parsed.host.toLowerCase(), provider);
+    const owners = await fetchCodeOwners({ api, repoPath, branch: opts.defaultBranch, headers });
+    for (const issue of issues) issue.codeowner = isCodeOwner(owners, issue.author);
+  }
+  return issues.sort((a, b) => a.number - b.number);
 }
 
 export interface RepoLabel {

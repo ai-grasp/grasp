@@ -12,6 +12,7 @@ import {
   UpdateDateColumn,
 } from "typeorm";
 import type { RepoLabel, RepoStats } from "../repo-probe";
+import type { WorkflowRule } from "../workflow-rules";
 
 /**
  * Ein Projekt: Organisationseinheit über mehreren Repos. Der
@@ -409,4 +410,44 @@ export class RepoFile {
   @ManyToOne(() => Repository, { onDelete: "CASCADE" })
   @JoinColumn({ name: "repositoryId" })
   repository?: Repository;
+}
+
+/** Workflow eines Repos: welche Issues an welchen Agenten gehen. */
+@Entity()
+export class Workflow {
+  @PrimaryColumn()
+  repositoryId!: number;
+
+  @OneToOne(() => Repository, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "repositoryId" })
+  repository?: Repository;
+
+  @Column({ default: true })
+  enabled!: boolean;
+
+  /** Reihenfolge zählt: die erste passende Regel gewinnt. */
+  @Column({ type: "simple-json" })
+  rules!: WorkflowRule[];
+}
+
+/** Eigene Nutzergruppe eines Projekts für Workflow-Regeln. */
+@Entity()
+@Index(["projectId", "name"], { unique: true })
+export class ProjectGroup {
+  @PrimaryGeneratedColumn()
+  id!: number;
+
+  @Column()
+  projectId!: number;
+
+  @ManyToOne(() => Project, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "projectId" })
+  project?: Project;
+
+  @Column()
+  name!: string;
+
+  /** Nutzernamen beim Git-Provider. */
+  @Column({ type: "simple-json" })
+  members!: string[];
 }

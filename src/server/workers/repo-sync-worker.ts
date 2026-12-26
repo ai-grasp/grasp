@@ -5,7 +5,7 @@
  */
 import { parentPort } from "node:worker_threads";
 import { indexRepo } from "../repo-git-index";
-import { fetchRepoLabels, fetchRepoStats } from "../repo-probe";
+import { fetchRepoIssues, fetchRepoLabels, fetchRepoStats } from "../repo-probe";
 import type { SyncRequest, SyncTargets } from "./repo-sync-protocol";
 
 /** So oft wird nach fälligen Repos gefragt. */
@@ -32,6 +32,11 @@ parentPort?.on("message", async ({ repos }: SyncTargets) => {
       }
     } catch (error) {
       console.error(`${repo.fullName}: Abgleich fehlgeschlagen`, error);
+    }
+    if (repo.workflow) {
+      const issues = await fetchRepoIssues(repo);
+      if (issues) send({ type: "issues", repoId: repo.id, issues });
+      else console.error(`${repo.fullName}: Issues nicht abrufbar`);
     }
     const result = await indexRepo(repo);
     send({ type: "index", repoId: repo.id, result });

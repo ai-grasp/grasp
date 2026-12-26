@@ -1,14 +1,17 @@
 import { Elysia, t } from "elysia";
-import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES } from "../db/entities";
+import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES, Workflow, ProjectGroup } from "../db/entities";
 import { syncRepo } from "../repo-sync";
 import { searchFiles } from "../repo-index";
 import { isAgentAvailable } from "../agent-availability";
+import { findGroup, parseQuery, QueryError, usedCustomGroups, usedGroups } from "../workflow-query";
+import { cleanMembers, reposUsingGroup } from "../project-groups";
 import { getDataSource } from "../db";
 import { ensureProjectKeys, findProjectForKeys, rotateProjectKeys } from "../keys";
 import {
   testRepoAccess,
   protocolFromUrl,
   fetchRepoStats,
+  fetchRepoIssues,
 } from "../repo-probe";
 
 const notReady = () => new Response("Database not initialized", { status: 503 });
@@ -50,6 +53,11 @@ const resolveProjectId = async (param: string): Promise<number | null> => {
   const project = await findProject(ds, param);
   return project?.id ?? null;
 };
+
+const groupBody = t.Object({
+  name: t.String({ pattern: "\\S", maxLength: 100 }),
+  members: t.Array(t.String({ maxLength: 100 }), { maxItems: 500 }),
+});
 
 /**
  * Projekt-, Repo- und Task-Routen in EINER Instanz: Elysias Router
@@ -415,6 +423,178 @@ export default new Elysia({ prefix: "/api/projects" })
               .delete({ id: Number(params.repoId), projectId });
       if (!res.affected) return status(404, { error: "Repository not found" });
       return json({ deleted: true });
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+    },
+  )
+
+  // ---- Eigene Nutzergruppen eines Projekts ----
+  .get(
+    "/:projectId/groups",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      if (projectId === null) return status(404, { error: "Project not found" });
+      return json(await ds.getRepository(ProjectGroup).find({ where: { projectId }, order: { name: "ASC" } }));
+    },
+    { params: t.Object({ projectId: projectParam }) },
+  )
+  .post(
+    "/:projectId/groups",
+    async ({ params, body, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      if (projectId === null) return status(404, { error: "Project not found" });
+      const groups = ds.getRepository(ProjectGroup);
+      const name = body.name.trim();
+      if (findGroup(await groups.findBy({ projectId }), name)) {
+        return status(409, { error: "A group with this name already exists" });
+      }
+      const saved = await groups.save({ projectId, name, members: cleanMembers(body.members) });
+      return json(saved, { status: 201 });
+    },
+    { params: t.Object({ projectId: projectParam }), body: groupBody },
+  )
+  .patch(
+    "/:projectId/groups/:groupId",
+    async ({ params, body, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const groups = ds.getRepository(ProjectGroup);
+      const all = projectId === null ? [] : await groups.findBy({ projectId });
+      const group = all.find((g) => g.id === params.groupId);
+      if (!group) return status(404, { error: "Group not found" });
+      const name = body.name.trim();
+      const other = findGroup(all, name);
+      if (other && other.id !== group.id) {
+        return status(409, { error: "A group with this name already exists" });
+      }
+      if (name.toLowerCase() !== group.name.toLowerCase()) {
+        const used = await reposUsingGroup(ds, group.projectId, group.name);
+        if (used.length) return status(409, { error: `Group is used by the workflow of ${used.join(", ")}` });
+      }
+      return json(await groups.save({ ...group, name, members: cleanMembers(body.members) }));
+    },
+    {
+      params: t.Object({ projectId: projectParam, groupId: t.Numeric({ minimum: 1 }) }),
+      body: groupBody,
+    },
+  )
+  .delete(
+    "/:projectId/groups/:groupId",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const groups = ds.getRepository(ProjectGroup);
+      const group =
+        projectId === null ? null : await groups.findOneBy({ id: params.groupId, projectId });
+      if (!group) return status(404, { error: "Group not found" });
+      const used = await reposUsingGroup(ds, group.projectId, group.name);
+      if (used.length) return status(409, { error: `Group is used by the workflow of ${used.join(", ")}` });
+      await groups.delete(group.id);
+      return json({ deleted: true });
+    },
+    { params: t.Object({ projectId: projectParam, groupId: t.Numeric({ minimum: 1 }) }) },
+  )
+
+  // ---- Workflow eines Repos (Issue → Agent) ----
+  .get(
+    "/:projectId/repos/:repoId/workflow",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const repositoryId = Number(params.repoId);
+      if (
+        projectId === null ||
+        !(await ds.getRepository(Repository).existsBy({ id: repositoryId, projectId }))
+      ) {
+        return status(404, { error: "Repository not found" });
+      }
+      const workflow = await ds.getRepository(Workflow).findOneBy({ repositoryId });
+      return json(workflow ?? { repositoryId, enabled: false, rules: [] });
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+    },
+  )
+  .put(
+    "/:projectId/repos/:repoId/workflow",
+    async ({ params, body, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const repositoryId = Number(params.repoId);
+      const repo =
+        projectId === null
+          ? null
+          : await ds.getRepository(Repository).findOneBy({ id: repositoryId, projectId });
+      if (projectId === null || !repo) return status(404, { error: "Repository not found" });
+      const custom = await ds.getRepository(ProjectGroup).findBy({ projectId });
+      for (const [index, rule] of body.rules.entries()) {
+        try {
+          const expr = parseQuery(rule.query);
+          if (usedGroups(expr).length && repo.provider !== "github") {
+            return status(422, { error: `Rule ${index + 1}: built-in groups are only available for GitHub` });
+          }
+          const missing = usedCustomGroups(expr).find((name) => !findGroup(custom, name));
+          if (missing !== undefined) {
+            return status(422, { error: `Rule ${index + 1}: unknown group "${missing}"` });
+          }
+        } catch (error) {
+          if (!(error instanceof QueryError)) throw error;
+          return status(422, { error: `Rule ${index + 1}: ${error.message}` });
+        }
+        if (!(await isAgentAvailable(ds, projectId, rule.agentId))) {
+          return status(422, { error: "Agent is not available in this project" });
+        }
+      }
+      const rules = body.rules.map(({ query, agentId }) => ({ query: query.trim(), agentId }));
+      return json(
+        await ds.getRepository(Workflow).save({ repositoryId, enabled: body.enabled, rules }),
+      );
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+      body: t.Object({
+        enabled: t.Boolean(),
+        rules: t.Array(
+          t.Object({
+            agentId: t.Number(),
+            query: t.String({ maxLength: 2000 }),
+          }),
+          { maxItems: 50 },
+        ),
+      }),
+    },
+  )
+
+  // Offene Issues für Vorschau und Vorschläge im Regel-Editor.
+  .get(
+    "/:projectId/repos/:repoId/issues",
+    async ({ params, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      // token ist select: false — explizit laden.
+      const repo =
+        projectId === null
+          ? null
+          : await ds.getRepository(Repository).findOne({
+              where: { id: Number(params.repoId), projectId },
+              select: { id: true, cloneUrl: true, token: true, provider: true, defaultBranch: true },
+            });
+      if (!repo) return status(404, { error: "Repository not found" });
+      const issues = await fetchRepoIssues(repo);
+      if (!issues) return status(502, { error: "Issues not available" });
+      return json(issues);
     },
     {
       params: t.Object({

@@ -13,6 +13,8 @@ import {
   type RepoTestResult,
 } from "../api";
 import { RepoFileSearch } from "../RepoFileSearch";
+import { RepoWorkflow } from "../RepoWorkflow";
+import { ProjectGroups } from "../ProjectGroups";
 import { AgentsSection } from "../AgentsSection";
 
 /** Formularzustand für die Repo-Anbindung. */
@@ -42,6 +44,7 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
   const sync = useSyncRepo(slug, repo.id);
   const updateRepo = useUpdateRepo(slug);
   const [showSettings, setShowSettings] = useState(false);
+  const [showWorkflow, setShowWorkflow] = useState(false);
   const [tokenDraft, setTokenDraft] = useState("");
   const [branchDraft, setBranchDraft] = useState(repo.defaultBranch);
   const [saved, setSaved] = useState(false);
@@ -130,6 +133,17 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
         >
           <span aria-hidden>↻</span>
         </button>
+        {/* Workflow: Issues an Agenten weiterleiten. */}
+        <button
+          type="button"
+          className="repo-cog"
+          aria-label={t("workflow.title")}
+          title={t("workflow.title")}
+          aria-expanded={showWorkflow}
+          onClick={() => setShowWorkflow((v) => !v)}
+        >
+          <span aria-hidden>⇢</span>
+        </button>
         {/* Zahnrad: Repo-Einstellungen ein-/ausblenden. */}
         <button
           type="button"
@@ -196,6 +210,7 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
           )}
         </div>
       )}
+      {showWorkflow && <RepoWorkflow repo={repo} slug={slug} />}
       {/* Einstellungen nur nach Zahnrad-Klick. */}
       {showSettings && (
         <div className="repo-settings">
@@ -527,6 +542,12 @@ export function ProjectDetailPage() {
                 {t("projectDetail.connectRepo")}
               </button>
             )}
+          </section>
+
+          <section className="card">
+            <h2>{t("groups.title")}</h2>
+            <p className="muted settings-hint">{t("groups.hint")}</p>
+            <ProjectGroups key={data.id} slug={slug} />
           </section>
 
           <section className="card">

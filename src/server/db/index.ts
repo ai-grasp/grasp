@@ -4,7 +4,7 @@ import { DefaultNamingStrategy } from "typeorm/naming-strategy/DefaultNamingStra
 import { agentKey, slugify } from "../agent-key";
 import { createBunSqliteDriver } from "./bun-sqlite-driver";
 import { seedDefaultAgents } from "./default-agents";
-import { Agent, MetricSample, Project, ProjectAgent, RepoFile, RepoIndex, RepoSnapshot, Repository, Task } from "./entities";
+import { Agent, MetricSample, Project, ProjectAgent, RepoFile, RepoIndex, RepoSnapshot, Repository, Task, Workflow, ProjectGroup } from "./entities";
 
 /**
  * SQLite-Datei:
@@ -56,7 +56,7 @@ export function getDbInfo(): {
 const options = {
   type: "better-sqlite3" as const,
   database: DB_PATH,
-  entities: [Agent, Project, Repository, Task, MetricSample, RepoSnapshot, ProjectAgent, RepoIndex, RepoFile],
+  entities: [Agent, Project, Repository, Task, MetricSample, RepoSnapshot, ProjectAgent, RepoIndex, RepoFile, Workflow, ProjectGroup],
   synchronize: true, // Single-Process: Schema aus Entities ableiten
   enableWAL: true,
   logging: process.env.NODE_ENV !== "production" ? (["error", "warn"] as const) : (["error"] as const),
