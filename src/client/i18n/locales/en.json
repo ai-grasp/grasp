@@ -20,7 +20,8 @@
     "about": "About",
     "system": "System",
     "language": "Language",
-    "languageHint": "Browser language detected. Choose explicitly to save it."
+    "languageHint": "Browser language detected. Choose explicitly to save it.",
+    "agents": "Agents"
   },
   "notFound": {
     "title": "Page not found",
@@ -85,7 +86,13 @@
     "patPlaceholderHttps": "Add / change PAT",
     "patPlaceholderSsh": "Optional, also for SSH",
     "testPat": "Test PAT",
-    "testingPat": "Testing PAT…"
+    "testingPat": "Testing PAT…",
+    "search": {
+      "placeholder": "Search files and paths …",
+      "indexed": "{{count}} files on {{branch}} ({{commit}}), as of {{time}}",
+      "notIndexed": "Not indexed yet. Use ↻ to index now.",
+      "results": "{{shown}} of {{total}} matches"
+    }
   },
   "system": {
     "title": "System",
@@ -187,5 +194,32 @@
     "frontend": "Frontend",
     "devMode": "Dev mode: {{code}} — frontend updates automatically (HMR).",
     "prodMode": "Production: {{code}} → one standalone AOT executable with the frontend embedded."
+  },
+  "agents": {
+    "title": "Agents",
+    "subtitle": "Global agents can be enabled in every project.",
+    "projectHint": "Enabled global agents and agents that only apply to this project.",
+    "empty": "No agents yet.",
+    "createGlobal": "Create global agent",
+    "createProject": "Create project agent",
+    "name": "Name",
+    "namePlaceholder": "e.g. Code Reviewer",
+    "slug": "Slug",
+    "slugPlaceholder": "e.g. code-reviewer",
+    "key": "Identifier: {{key}}",
+    "role": "Role",
+    "rolePlaceholder": "e.g. Senior code reviewer for TypeScript",
+    "responsibilities": "Responsibilities",
+    "responsibilitiesPlaceholder": "e.g.\n- Review pull requests for bugs and security issues\n- Point out missing tests\n- Suggest concrete improvements, never merge yourself",
+    "submit": "Create agent",
+    "delete": "Delete",
+    "confirmDelete": "Really delete?",
+    "globalTitle": "Global agents",
+    "globalHint": "Only apply to this project once enabled.",
+    "noGlobal": "No global agents created yet.",
+    "englishHint": "Write agent definitions in English.",
+    "edit": "Edit",
+    "editTitle": "Edit agent",
+    "prompt": "Prompt"
   }
 }

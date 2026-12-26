@@ -3,7 +3,9 @@
  * Bun Worker `workers/repo-sync-worker.ts`, gespeichert wird hier.
  */
 import { getDataSource } from "./db";
-import { RepoSnapshot, Repository } from "./db/entities";
+import { Project, RepoIndex, RepoSnapshot, Repository } from "./db/entities";
+import { indexRepo } from "./repo-git-index";
+import { saveIndex } from "./repo-index";
 import { fetchRepoLabels, fetchRepoStats } from "./repo-probe";
 import { startWorker, workerScript } from "./workers/manager";
 import type { SyncRequest, SyncTarget, SyncTargets } from "./workers/repo-sync-protocol";
@@ -16,13 +18,35 @@ export async function dueRepos(now = Date.now()): Promise<SyncTarget[]> {
   const ds = await getDataSource();
   const snapshots = await ds.getRepository(RepoSnapshot).find();
   const syncedAt = new Map(snapshots.map((s) => [s.repositoryId, s.syncedAt]));
-  const repos = await ds.getRepository(Repository).find({
-    // token ist select: false — für den API-Call explizit laden.
-    select: { id: true, fullName: true, cloneUrl: true, provider: true, token: true },
+  const repos = await ds.getRepository(Repository).find({ select: { id: true } });
+  const due = repos.filter((r) => now - (syncedAt.get(r.id) ?? 0) >= SYNC_INTERVAL_MS);
+  return Promise.all(due.map((r) => syncTarget(r.id))).then((targets) => targets.filter((t) => t !== null));
+}
+
+/** Alles, was für den Abgleich eines Repos gebraucht wird. */
+async function syncTarget(repoId: number): Promise<SyncTarget | null> {
+  const ds = await getDataSource();
+  // token und privateKeyPem sind select: false — explizit laden.
+  const repo = await ds.getRepository(Repository).findOne({
+    where: { id: repoId },
+    select: {
+      id: true, projectId: true, fullName: true, cloneUrl: true,
+      provider: true, token: true, defaultBranch: true,
+    },
   });
-  return repos
-    .filter((r) => now - (syncedAt.get(r.id) ?? 0) >= SYNC_INTERVAL_MS)
-    .map(({ id, fullName, cloneUrl, provider, token }) => ({ id, fullName, cloneUrl, provider, token }));
+  if (!repo) return null;
+  const project = await ds.getRepository(Project).findOne({
+    where: { id: repo.projectId },
+    select: { id: true, privateKeyPem: true },
+  });
+  const index = await ds.getRepository(RepoIndex).findOneBy({ repositoryId: repoId });
+  const { id, fullName, cloneUrl, provider, token, defaultBranch } = repo;
+  return {
+    id, fullName, cloneUrl, provider, token, defaultBranch,
+    sshKey: project?.privateKeyPem ?? null,
+    // Nach einem Branch-Wechsel neu indexieren, auch bei gleichem Commit.
+    indexedCommit: index?.branch === defaultBranch ? index.commit : null,
+  };
 }
 
 /** Ergebnis speichern. Was diesmal nicht abrufbar war, behält den alten Wert. */
@@ -54,21 +78,24 @@ export async function saveSnapshot(
 
 /**
  * Ein Repo sofort abgleichen (Refresh-Button), unabhängig vom Worker.
- * null, wenn es das Repo nicht gibt; "unavailable", wenn nichts abrufbar war.
+ * null, wenn es das Repo nicht gibt; "unavailable", wenn weder Statistiken
+ * noch Labels noch die Dateien abrufbar waren.
  */
 export async function syncRepo(repoId: number) {
-  const ds = await getDataSource();
-  const repo = await ds.getRepository(Repository).findOne({
-    where: { id: repoId },
-    select: { id: true, cloneUrl: true, provider: true, token: true },
-  });
-  if (!repo) return null;
-  const [stats, labels] = await Promise.all([fetchRepoStats(repo), fetchRepoLabels(repo)]);
+  const target = await syncTarget(repoId);
+  if (!target) return null;
+  const [stats, labels, index] = await Promise.all([
+    fetchRepoStats(target),
+    fetchRepoLabels(target),
+    indexRepo(target),
+  ]);
+  await saveIndex(repoId, index);
   const statsEmpty =
     !stats ||
     [stats.commits, stats.pullRequests, stats.issues, stats.branches].every((v) => v === null);
-  if (statsEmpty && labels === null) return "unavailable" as const;
+  if (statsEmpty && labels === null && "error" in index) return "unavailable" as const;
   await saveSnapshot({ type: "result", repoId, stats, labels });
+  const ds = await getDataSource();
   return ds.getRepository(RepoSnapshot).findOneBy({ repositoryId: repoId });
 }
 
@@ -88,7 +115,9 @@ export function startRepoSync(): void {
                 return [];
               })
               .then((repos) => reply({ type: "targets", repos } satisfies SyncTargets))
-          : saveSnapshot(request);
+          : request.type === "index"
+            ? saveIndex(request.repoId, request.result)
+            : saveSnapshot(request);
       handle.catch((error) => console.error("repo-sync: nicht gespeichert", error));
     },
   });

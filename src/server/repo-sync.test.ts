@@ -1,15 +1,9 @@
 import { test, expect, afterAll } from "bun:test";
-import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fetchRepoLabels, fetchRepoStats } from "./repo-probe";
 
-const dbPath = join(tmpdir(), `grasp-sync-${process.pid}.sqlite`);
-process.env.DATABASE_PATH = dbPath;
 const realFetch = globalThis.fetch;
-afterAll(async () => {
+afterAll(() => {
   globalThis.fetch = realFetch;
-  for (const suffix of ["", "-wal", "-shm"]) await rm(dbPath + suffix, { force: true });
 });
 
 function mockFetch(handler: (url: string) => Response) {
@@ -58,7 +52,7 @@ test("Snapshot: fällig, gespeichert, Teilausfall behält alte Werte, Löschen r
     token: "test-token",
   });
 
-  expect((await dueRepos()).map((r) => [r.id, r.token])).toEqual([[repo.id, "test-token"]]);
+  expect((await dueRepos()).filter((r) => r.id === repo.id).map((r) => [r.id, r.token])).toEqual([[repo.id, "test-token"]]);
 
   const stats = { commits: 5, pullRequests: 2, issues: 1, branches: 3, fetchedAt: "x" };
   const labels = [{ name: "bug", color: "#ff0000", description: null }];

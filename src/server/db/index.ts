@@ -1,8 +1,10 @@
 import { join, resolve } from "node:path";
-import { DataSource } from "typeorm";
+import { DataSource, IsNull } from "typeorm";
 import { DefaultNamingStrategy } from "typeorm/naming-strategy/DefaultNamingStrategy.js";
+import { agentKey, slugify } from "../agent-key";
 import { createBunSqliteDriver } from "./bun-sqlite-driver";
-import { Agent, MetricSample, Project, RepoSnapshot, Repository, Task } from "./entities";
+import { seedDefaultAgents } from "./default-agents";
+import { Agent, MetricSample, Project, ProjectAgent, RepoFile, RepoIndex, RepoSnapshot, Repository, Task } from "./entities";
 
 /**
  * SQLite-Datei:
@@ -54,7 +56,7 @@ export function getDbInfo(): {
 const options = {
   type: "better-sqlite3" as const,
   database: DB_PATH,
-  entities: [Agent, Project, Repository, Task, MetricSample, RepoSnapshot],
+  entities: [Agent, Project, Repository, Task, MetricSample, RepoSnapshot, ProjectAgent, RepoIndex, RepoFile],
   synchronize: true, // Single-Process: Schema aus Entities ableiten
   enableWAL: true,
   logging: process.env.NODE_ENV !== "production" ? (["error", "warn"] as const) : (["error"] as const),
@@ -97,9 +99,23 @@ export const dataSource: DataSource = Object.create(DataSource.prototype) as Dat
 
 let initPromise: Promise<DataSource> | undefined;
 
+/** Agenten ohne Kennung (vor deren Einführung angelegt) nachtragen. */
+async function backfillAgentKeys(ds: DataSource): Promise<DataSource> {
+  const agents = ds.getRepository(Agent);
+  for (const agent of await agents.findBy({ key: IsNull() })) {
+    const project = agent.projectId
+      ? await ds.getRepository(Project).findOneBy({ id: agent.projectId })
+      : null;
+    const key = agentKey(slugify(agent.name) || "agent", project?.slug);
+    const taken = await agents.existsBy({ key });
+    await agents.update({ id: agent.id }, { key: taken ? `${key}-${agent.id}` : key });
+  }
+  return ds;
+}
+
 export function getDataSource(): Promise<DataSource> {
   if (!initPromise) {
-    initPromise = dataSource.initialize().catch((err) => {
+    initPromise = dataSource.initialize().then(backfillAgentKeys).then(seedDefaultAgents).catch((err) => {
       // Fehlgeschlagene Initiierung nicht cachen — sonst hängt die API
       // für den Prozess-Dauer an 503, obwohl der Fehler transient war.
       initPromise = undefined;

@@ -3,6 +3,8 @@ import { AppBar, Toolbar, Typography, Box, Button } from "@mui/material";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import MonitorHeartOutlinedIcon from "@mui/icons-material/MonitorHeartOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
+import { AgentsPage } from "./routes/agents";
 import { AboutPage } from "./routes/about";
 import { ProjectsPage } from "./routes/projects";
 import { ProjectDetailPage } from "./routes/project-detail";
@@ -44,6 +46,9 @@ function RootComponent() {
             <NavLink to="/projects" icon={<FolderOutlinedIcon fontSize="small" />}>
               {t("nav.projects")}
             </NavLink>
+            <NavLink to="/agents" icon={<SmartToyOutlinedIcon fontSize="small" />}>
+              {t("nav.agents")}
+            </NavLink>
             <NavLink to="/about" icon={<InfoOutlinedIcon fontSize="small" />}>
               {t("nav.about")}
             </NavLink>
@@ -76,7 +81,7 @@ function NavLink({
   icon,
   children,
 }: {
-  to: "/projects" | "/about" | "/system";
+  to: "/projects" | "/agents" | "/about" | "/system";
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -131,6 +136,12 @@ export const projectDetailRoute = createRoute({
   notFoundComponent: NotFoundPage,
 });
 
+const agentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/agents",
+  component: AgentsPage,
+});
+
 const aboutRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/about",
@@ -154,6 +165,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   projectsRoute,
   projectDetailRoute,
+  agentsRoute,
   aboutRoute,
   systemRoute,
   notFoundRoute,

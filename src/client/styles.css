@@ -667,3 +667,30 @@ p {
   margin-bottom: 0.5rem;
 }/* hmr test */
 /* hmr2 */
+
+/* ---- Dateisuche im Repo ---- */
+.repo-search {
+  margin-top: 0.9rem;
+}
+
+.repo-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+.repo-search-results {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  max-height: 18rem;
+  overflow: auto;
+  font-family: monospace;
+  font-size: 0.8rem;
+  word-break: break-all;
+}

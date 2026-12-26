@@ -20,7 +20,8 @@
     "about": "About",
     "system": "System",
     "language": "Sprache",
-    "languageHint": "Browser-Sprache erkannt. Explizit wählen, um sie zu speichern."
+    "languageHint": "Browser-Sprache erkannt. Explizit wählen, um sie zu speichern.",
+    "agents": "Agenten"
   },
   "notFound": {
     "title": "Seite nicht gefunden",
@@ -85,7 +86,13 @@
     "patPlaceholderHttps": "PAT hinterlegen / ändern",
     "patPlaceholderSsh": "Optional auch für SSH",
     "testPat": "PAT testen",
-    "testingPat": "Teste PAT…"
+    "testingPat": "Teste PAT…",
+    "search": {
+      "placeholder": "Dateien und Pfade suchen …",
+      "indexed": "{{count}} Dateien auf {{branch}} ({{commit}}), Stand: {{time}}",
+      "notIndexed": "Noch nicht indexiert. Mit ↻ sofort indexieren.",
+      "results": "{{shown}} von {{total}} Treffern"
+    }
   },
   "system": {
     "title": "System",
@@ -187,5 +194,32 @@
     "frontend": "Frontend",
     "devMode": "Dev-Modus: {{code}} — Frontend aktualisiert sich automatisch (HMR).",
     "prodMode": "Produktion: {{code}} → ein standalone AOT-Binary mit eingebettetem Frontend."
+  },
+  "agents": {
+    "title": "Agenten",
+    "subtitle": "Globale Agenten lassen sich in jedem Projekt aktivieren.",
+    "projectHint": "Aktivierte globale Agenten und Agenten, die nur in diesem Projekt gelten.",
+    "empty": "Noch keine Agenten.",
+    "createGlobal": "Globalen Agenten anlegen",
+    "createProject": "Projekt-Agenten anlegen",
+    "name": "Name",
+    "namePlaceholder": "e.g. Code Reviewer",
+    "slug": "Slug",
+    "slugPlaceholder": "e.g. code-reviewer",
+    "key": "Kennung: {{key}}",
+    "role": "Rolle",
+    "rolePlaceholder": "e.g. Senior code reviewer for TypeScript",
+    "responsibilities": "Verantwortlichkeiten",
+    "responsibilitiesPlaceholder": "e.g.\n- Review pull requests for bugs and security issues\n- Point out missing tests\n- Suggest concrete improvements, never merge yourself",
+    "submit": "Agent anlegen",
+    "delete": "Löschen",
+    "confirmDelete": "Wirklich löschen?",
+    "globalTitle": "Globale Agenten",
+    "globalHint": "Greifen in diesem Projekt erst nach dem Aktivieren.",
+    "noGlobal": "Noch keine globalen Agenten angelegt.",
+    "englishHint": "Agenten-Definitionen bitte auf Englisch.",
+    "edit": "Bearbeiten",
+    "editTitle": "Agent bearbeiten",
+    "prompt": "Prompt"
   }
 }

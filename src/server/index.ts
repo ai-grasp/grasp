@@ -59,6 +59,7 @@ const indexHtml = (await import("../client/index.html")).default;
 // 1 Segment = Projekt-Slug; Slugs werden clientseitig validiert.
 const SPA_PATHS = [
   "/about",
+  "/agents",
   "/projects",
   "/projects/:slug",
   "/system",
