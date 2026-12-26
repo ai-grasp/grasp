@@ -112,6 +112,8 @@ zusätzlicher Einstiegspunkt ins `build`-Script.
 - `GET /:projectId/repos/:repoId/snapshot` — gespeicherte Statistiken und Labels.
   Der Worker „Repo-Sync“ gleicht jedes Repo alle 30 Minuten ab
   (`GRASP_REPO_SYNC_MINUTES`); Labels gibt es für GitHub, GitLab und Gitea
+- `GET /:projectId/repos/:repoId/files?q=` — Datei-/Pfadsuche im Default-Branch
+  (alle Wörter müssen vorkommen). Den Index baut der Repo-Sync über `git`
 - `POST /:projectId/repos/:repoId/sync` — Repo sofort abgleichen
 - `GET /:projectId/repos/:repoId/tasks` · `POST …` — Tasks eines Repos
 - `PATCH …/tasks/:taskId` — Task-Status etc.
@@ -121,10 +123,22 @@ Task-Status: `backlog → queued → in_progress → review → done` (fehlgesch
 
 **Agenten** (`/api/agents`, `/api/projects/:projectId/agents`)
 
-- `GET / POST` — Agenten auflisten / anlegen (global oder pro Projekt)
+Beim ersten Start einer Datenbank entstehen die globalen Agenten `Fullstack
+Dev`, `Code Reviewer` und `Orchestrator`. Agenten-Definitionen sind immer
+englisch.
+
+- `GET / POST` — Agenten auflisten / anlegen (global oder pro Projekt).
+  Pflicht beim Anlegen: `name`, `role`, `responsibilities`; `slug` optional.
+  Jeder Agent hat eine eindeutige Kennung `global-<slug>` bzw.
+  `project-<projekt-slug>-<slug>`
 - `GET / PATCH / DELETE /:agentId` — Agent anzeigen / ändern / entfernen
+  (`PATCH` auch für Projekt-Agenten; die Kennung bleibt unveränderlich)
+- `GET /api/projects/:projectId/agents/global` — globale Agenten mit `active`
+- `PUT / DELETE /api/projects/:projectId/agents/global/:agentId` — im Projekt
+  aktivieren / deaktivieren. Ohne Aktivierung greift ein globaler Agent dort
+  nicht (weder bei `resolve` noch bei der Task-Zuweisung)
 - `GET /api/projects/:projectId/agents/resolve/:name` — Auflösung für die
-  Ausführung: projekteigener Agent mit gleichem Namen schlägt den globalen
+  Ausführung: projekteigener Agent mit gleichem Namen schlägt den aktivierten globalen
 
 ## Routing
 

@@ -150,6 +150,22 @@ export class Agent {
   name!: string;
 
   /**
+   * Eindeutige Kennung: "global-$slug" oder "project-$projslug-$slug".
+   * Nullable nur für Bestandszeilen, die beim Start nachgetragen werden.
+   */
+  @Index({ unique: true })
+  @Column({ type: "text", nullable: true })
+  key!: string;
+
+  /** Rolle des Agenten, z.B. "Code-Reviewer". */
+  @Column({ type: "text", default: "" })
+  role!: string;
+
+  /** Wofür der Agent verantwortlich ist. */
+  @Column({ type: "text", default: "" })
+  responsibilities!: string;
+
+  /**
    * Null = globaler Agent (für alle Projekte).
    * Gesetzt = nur in diesem Projekt gültig.
    */
@@ -333,4 +349,64 @@ export class RepoSnapshot {
   /** epoch-ms des letzten Abgleichsversuchs */
   @Column({ type: "integer" })
   syncedAt!: number;
+}
+
+/** Aktivierung eines globalen Agenten in einem Projekt. */
+@Entity()
+export class ProjectAgent {
+  @PrimaryColumn()
+  projectId!: number;
+
+  @PrimaryColumn()
+  agentId!: number;
+
+  @ManyToOne(() => Project, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "projectId" })
+  project?: Project;
+
+  @ManyToOne(() => Agent, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "agentId" })
+  agent?: Agent;
+}
+
+/** Stand des Dateiindex eines Repos (Default-Branch). */
+@Entity()
+export class RepoIndex {
+  @PrimaryColumn()
+  repositoryId!: number;
+
+  @OneToOne(() => Repository, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "repositoryId" })
+  repository?: Repository;
+
+  @Column({ type: "text", nullable: true })
+  commit!: string | null;
+
+  @Column({ type: "text", nullable: true })
+  branch!: string | null;
+
+  @Column({ type: "integer", default: 0 })
+  fileCount!: number;
+
+  /** epoch-ms des letzten erfolgreichen Indexlaufs */
+  @Column({ type: "integer", nullable: true })
+  indexedAt!: number | null;
+
+  /** Fehler des letzten Versuchs; null, wenn er geklappt hat. */
+  @Column({ type: "text", nullable: true })
+  error!: string | null;
+}
+
+/** Ein Dateipfad im Index. */
+@Entity()
+export class RepoFile {
+  @PrimaryColumn()
+  repositoryId!: number;
+
+  @PrimaryColumn({ type: "text" })
+  path!: string;
+
+  @ManyToOne(() => Repository, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "repositoryId" })
+  repository?: Repository;
 }

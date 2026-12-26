@@ -327,8 +327,100 @@ export function useSyncRepo(slug: string, repoId: number) {
         `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/sync`,
         "POST",
       ),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: [...repoKey(slug, repoId), "files"] });
+    },
     onSuccess: (snapshot) => {
       queryClient.setQueryData([...repoKey(slug, repoId), "snapshot"], snapshot);
     },
+  });
+}
+
+export interface Agent {
+  id: number;
+  key: string;
+  name: string;
+  projectId: number | null;
+  role: string;
+  responsibilities: string;
+  prompt: string;
+}
+
+const agentsUrl = (projectId?: number) =>
+  projectId ? `/api/projects/${projectId}/agents` : "/api/agents";
+
+export function useAgents(projectId?: number) {
+  return useQuery({
+    queryKey: ["agents", projectId ?? "global"],
+    queryFn: () => fetchJson<Agent[]>(agentsUrl(projectId)),
+  });
+}
+
+export function useCreateAgent(projectId?: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string; slug: string; role: string; responsibilities: string }) =>
+      sendJson<Agent>(agentsUrl(projectId), "POST", body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+
+export function useDeleteAgent(projectId?: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => sendJson(`${agentsUrl(projectId)}/${id}`, "DELETE"),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+
+/** Globale Agenten mit ihrem Aktivierungsstand im Projekt. */
+export function useGlobalAgents(projectId: number) {
+  return useQuery({
+    queryKey: ["agents", "activation", projectId],
+    queryFn: () => fetchJson<(Agent & { active: boolean })[]>(`/api/projects/${projectId}/agents/global`),
+  });
+}
+
+export function useSetAgentActive(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ agentId, active }: { agentId: number; active: boolean }) =>
+      sendJson(`/api/projects/${projectId}/agents/global/${agentId}`, active ? "PUT" : "DELETE"),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+
+export function useUpdateAgent(projectId?: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: Pick<Agent, "id" | "name" | "role" | "responsibilities" | "prompt">) =>
+      sendJson<Agent>(`${agentsUrl(projectId)}/${id}`, "PATCH", body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["agents"] }),
+  });
+}
+
+export interface FileSearch {
+  index: {
+    commit: string | null;
+    branch: string | null;
+    fileCount: number;
+    indexedAt: number | null;
+    error: string | null;
+  } | null;
+  matches: string[];
+  total: number;
+}
+
+export function useFileSearch(slug: string, repoId: number, query: string) {
+  return useQuery({
+    queryKey: [...repoKey(slug, repoId), "files", query],
+    queryFn: () =>
+      fetchJson<FileSearch>(
+        `/api/projects/${encodeURIComponent(slug)}/repos/${repoId}/files?q=${encodeURIComponent(query)}`,
+      ),
+    placeholderData: (previous) => previous,
   });
 }

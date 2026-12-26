@@ -12,6 +12,8 @@ import {
   type Repository,
   type RepoTestResult,
 } from "../api";
+import { RepoFileSearch } from "../RepoFileSearch";
+import { AgentsSection } from "../AgentsSection";
 
 /** Formularzustand für die Repo-Anbindung. */
 interface RepoForm {
@@ -186,6 +188,7 @@ function RepoItem({ repo, slug }: { repo: Repository; slug: string }) {
               ))}
             </div>
           )}
+          <RepoFileSearch slug={slug} repoId={repo.id} />
           {repo.tokenUser && (
             <p className="stats-note">
               {t("projectDetail.patUser", { user: repo.tokenUser })}
@@ -524,6 +527,12 @@ export function ProjectDetailPage() {
                 {t("projectDetail.connectRepo")}
               </button>
             )}
+          </section>
+
+          <section className="card">
+            <h2>{t("agents.title")}</h2>
+            <p className="muted settings-hint">{t("agents.projectHint")}</p>
+            <AgentsSection key={data.id} project={data} />
           </section>
         </>
       )}

@@ -1,6 +1,8 @@
 import { Elysia, t } from "elysia";
 import { Project, RepoSnapshot, Repository, Task, TASK_STATUSES } from "../db/entities";
 import { syncRepo } from "../repo-sync";
+import { searchFiles } from "../repo-index";
+import { isAgentAvailable } from "../agent-availability";
 import { getDataSource } from "../db";
 import { ensureProjectKeys, findProjectForKeys, rotateProjectKeys } from "../keys";
 import {
@@ -302,7 +304,9 @@ export default new Elysia({ prefix: "/api/projects" })
   // Abgleich eines Repos sofort anstoßen (Refresh-Button).
   .post(
     "/:projectId/repos/:repoId/sync",
-    async ({ params, status }) => {
+    async ({ params, status, request, server }) => {
+      // Das Indexieren großer Repos dauert länger als das Standard-Timeout.
+      server?.timeout(request, 180);
       const ds = await getDataSource();
       const projectId = await resolveProjectId(params.projectId);
       const repoId = Number(params.repoId);
@@ -323,6 +327,29 @@ export default new Elysia({ prefix: "/api/projects" })
         projectId: projectParam,
         repoId: t.Numeric({ minimum: 1 }),
       }),
+    },
+  )
+  // Suche in den indexierten Pfaden des Default-Branches.
+  .get(
+    "/:projectId/repos/:repoId/files",
+    async ({ params, query, status }) => {
+      const ds = await getDataSource();
+      const projectId = await resolveProjectId(params.projectId);
+      const repoId = Number(params.repoId);
+      if (
+        projectId === null ||
+        !(await ds.getRepository(Repository).existsBy({ id: repoId, projectId }))
+      ) {
+        return status(404, { error: "Repository not found" });
+      }
+      return json(await searchFiles(repoId, query.q ?? ""));
+    },
+    {
+      params: t.Object({
+        projectId: projectParam,
+        repoId: t.Numeric({ minimum: 1 }),
+      }),
+      query: t.Object({ q: t.Optional(t.String({ maxLength: 200 })) }),
     },
   )
   // Bestehende Repo-Einstellungen anpassen: PAT jederzeit hinterlegbar
@@ -430,6 +457,9 @@ export default new Elysia({ prefix: "/api/projects" })
       const repoId = Number(params.repoId);
       const repo = await ds.getRepository(Repository).findOneBy({ id: repoId, projectId });
       if (!repo) return status(404, { error: "Repository not found" });
+      if (body.agentId != null && !(await isAgentAvailable(ds, projectId, body.agentId))) {
+        return status(422, { error: "Agent is not available in this project" });
+      }
       const taskRepo = ds.getRepository(Task);
       const saved = await taskRepo.save(
         taskRepo.create({
@@ -471,6 +501,14 @@ export default new Elysia({ prefix: "/api/projects" })
               projectId,
             });
       if (!task) return status(404, { error: "Task not found" });
+      // Nur beim Wechsel prüfen: eine alte Zuweisung blockiert nichts.
+      if (
+        body.agentId != null &&
+        body.agentId !== task.agentId &&
+        !(await isAgentAvailable(ds, task.projectId, body.agentId))
+      ) {
+        return status(422, { error: "Agent is not available in this project" });
+      }
       Object.assign(task, body);
       const saved = await taskRepo.save(task);
       return json(saved);

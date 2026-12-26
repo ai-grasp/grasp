@@ -4,6 +4,7 @@
  * entscheidet der Server (`../repo-sync.ts`).
  */
 import { parentPort } from "node:worker_threads";
+import { indexRepo } from "../repo-git-index";
 import { fetchRepoLabels, fetchRepoStats } from "../repo-probe";
 import type { SyncRequest, SyncTargets } from "./repo-sync-protocol";
 
@@ -32,6 +33,10 @@ parentPort?.on("message", async ({ repos }: SyncTargets) => {
     } catch (error) {
       console.error(`${repo.fullName}: Abgleich fehlgeschlagen`, error);
     }
+    const result = await indexRepo(repo);
+    send({ type: "index", repoId: repo.id, result });
+    if ("error" in result) console.error(`${repo.fullName}: Index: ${result.error}`);
+    else if (result.files) console.log(`${repo.fullName}: ${result.files.paths.length} Dateien indexiert`);
   }
   askLater();
 });
